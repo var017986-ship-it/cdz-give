@@ -1,32 +1,24 @@
 <!doctype html>
-<html lang="ru">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#f6f7fb" />
-  <title>Скачать и установить расширение — РешуЦДЗ</title>
-  <meta name="description" content="Скачать расширение РешуЦДЗ версии 1.4.1 и установить его в Chrome, Яндекс.Браузер, Edge или Opera из ZIP-архива." />
-  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/project.css?v=2" />
-</head>
-<body>
+<html lang="ru"><head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>Установка расширения — РешуЦДЗ</title>
+  <meta name="description" content="Пять шагов для установки РешуЦДЗ в Chrome, Яндекс.Браузер, Edge или Opera. Загрузка ZIP, настройка собственного ключа и экспорт PDF." />
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml" />
+  <link rel="preload" href="/assets/golos-text-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/assets/fonts.css" /><link rel="stylesheet" href="/project.css?v=3" />
+</head><body>
   <a class="skip-link" href="#main">Перейти к инструкции</a>
-  <header class="header wrap"><a class="brand" href="/"><span class="brand-symbol" aria-hidden="true">✓</span>РешуЦДЗ<span class="brand-caption">проект</span></a><nav aria-label="Основная навигация"><a href="/">На главную</a><a href="https://t.me/CDZGIVE" target="_blank" rel="noopener noreferrer">Telegram ↗</a></nav></header>
+  <header class="header wrap">
+    <a class="brand" href="/" aria-label="РешуЦДЗ — главная"><img src="/assets/mark.svg" width="34" height="34" alt="" />РешуЦДЗ</a>
+    <nav aria-label="Основная навигация"><a href="/#preview">Возможности</a><a href="/extension">Установка</a><a class="nav-external" href="https://github.com/var017986-ship-it/cdz-give" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a></nav>
+    <a class="header-channel" href="https://t.me/CDZGIVE" target="_blank" rel="noopener noreferrer">Мы в Telegram <span aria-hidden="true">↗</span></a>
+  </header>
   <main id="main" class="wrap installation">
-    <p class="eyebrow">Начало работы</p>
-    <h1>Расширение.<br />Установка в браузер.</h1>
-    <p class="lead">Скачайте архив, распакуйте и добавьте расширение в браузер. Подойдёт Chrome, Яндекс.Браузер, Edge или Opera на компьютере.</p>
-    <div class="hero-actions"><a class="button primary" href="/cdz-extension.zip" download>Скачать расширение <span aria-hidden="true">↓</span></a><span class="compatibility">Версия 1.4.1 beta · ZIP · Manifest V3</span></div>
-    <ol class="install-steps">
-      <li><h2>Скачайте и распакуйте</h2><p>Нажмите «Скачать расширение» и извлеките файлы из <code>cdz-extension.zip</code> в отдельную папку. Эту папку нужно сохранить после установки.</p></li>
-      <li><h2>Откройте настройки расширений</h2><p>В Chrome откройте <code>chrome://extensions</code>, в Яндекс.Браузере — <code>browser://extensions</code>, в Edge — <code>edge://extensions</code>, в Opera — <code>opera://extensions</code>.</p></li>
-      <li><h2>Добавьте папку расширения</h2><p>Включите «Режим разработчика», нажмите «Загрузить распакованное расширение» и выберите папку с файлом <code>manifest.json</code>.</p></li>
-      <li><h2>Добавьте собственный API-ключ</h2><p>Откройте «Ключи и модели» в меню расширения. Основной провайдер — DeepSeek, модель <code>deepseek-flash</code>; альтернатива — OpenRouter. Сохраните свой ключ и проверьте соединение. Запросы оплачиваются с вашего счёта провайдера.</p></li>
-      <li><h2>Откройте задание</h2><p>Закрепите РешуЦДЗ на панели расширений. Откройте страницу с заданием и запустите помощника кнопкой расширения или сочетанием <code>Alt+S</code>. При необходимости обновите страницу задания.</p></li>
-    </ol>
-    <section class="install-note"><h2>Все ответы — в одном PDF</h2><p>Разберите задания, затем нажмите «Создать PDF» в списке ответов или меню расширения. В предпросмотре можно включить объяснения и фото, а также начинать каждое задание с новой страницы. Нажмите «Сохранить PDF» и выберите PDF в окне печати браузера. Всё формируется на вашем устройстве.</p></section>
-    <div class="install-note"><p><strong>Как обновить:</strong> скачайте новый архив, замените файлы в папке расширения, нажмите кнопку обновления на странице расширений браузера и перезагрузите страницу задания.</p><p>По умолчанию расширение отправляет задания напрямую выбранному ИИ-провайдеру с вашим ключом. Личная база хранится в браузере. Серверный режим, страницы разборов на сайте и Telegram доступны отдельно; они передают данные проекту. Проверяйте область снимка и исключайте личные сведения. Подробнее — в <a href="/privacy">политике конфиденциальности</a> и <a href="/terms">условиях использования</a>.</p><p><strong>Автопрохождение:</strong> отдельная кнопка заполняет распознанные варианты, обычные поля и списки и переходит к следующим заданиям. На перетаскивании или неподдерживаемом редакторе процесс остановится. Перепроверка — дополнительный API-запрос. Финальная сдача отдельно включается в настройках; Esc останавливает процесс.</p><p>ИИ может ошибаться. Проверяйте ответ перед использованием. Новости версий публикуем в <a href="https://t.me/CDZGIVE" target="_blank" rel="noopener noreferrer">Telegram-канале @CDZGIVE</a>.</p></div>
+    <p class="kicker">Начало работы / на компьютере</p><h1>Установить<br />РешуЦДЗ.</h1>
+    <div class="install-layout"><aside class="download-summary" aria-label="Загрузка расширения"><p class="lead">Сначала — расширение.<br />Потом — твой API-ключ.</p><a class="button primary" href="/cdz-extension.zip" download>Скачать расширение <span class="button-icon" aria-hidden="true">↓</span></a><p class="release-note">Версия 1.4.1 beta · ZIP</p><p>Для настольных Chrome, Яндекс.Браузера, Edge и Opera. Сохрани папку расширения: из неё браузер будет загружать файлы.</p></aside>
+    <ol class="install-steps"><li><span class="install-step-number" aria-hidden="true">1</span><h2>Скачай и распакуй ZIP</h2><p>Нажми «Скачать расширение» и извлеки файлы из <code>cdz-extension.zip</code> в отдельную папку. Не удаляй её после установки.</p></li><li><span class="install-step-number" aria-hidden="true">2</span><h2>Открой настройки расширений</h2><p>В Chrome открой <code>chrome://extensions</code>, в Яндекс.Браузере — <code>browser://extensions</code>, в Edge — <code>edge://extensions</code>, в Opera — <code>opera://extensions</code>.</p></li><li><span class="install-step-number" aria-hidden="true">3</span><h2>Добавь папку в браузер</h2><p>Включи «Режим разработчика», нажми «Загрузить распакованное расширение» и выбери папку с файлом <code>manifest.json</code>.</p></li><li id="key"><span class="install-step-number" aria-hidden="true">4</span><h2>Добавь собственный API-ключ</h2><p>Открой «Ключи и модели» в меню расширения. Основной провайдер — DeepSeek, модель <code>deepseek-flash</code>; альтернатива — OpenRouter. Сохрани свой ключ и проверь соединение. Запросы оплачиваются с твоего счёта провайдера.</p></li><li><span class="install-step-number" aria-hidden="true">5</span><h2>Открой задание</h2><p>Закрепи РешуЦДЗ на панели расширений. Открой страницу с заданием и запусти помощника кнопкой расширения или сочетанием <kbd>Alt</kbd> + <kbd>S</kbd>. Если помощник не появился, обнови страницу задания.</p></li></ol></div>
+    <div class="install-extras"><h2>После установки</h2><section id="pdf"><h3>Собрать ответы в PDF</h3><p>Разбери задания, затем нажми «Создать PDF» в списке ответов или меню расширения. В предпросмотре можно включить объяснения и фото, а также начинать каждое задание с новой страницы. Нажми «Сохранить PDF» и выбери PDF в окне печати браузера. Всё формируется на твоём устройстве.</p></section><section><h3>Запустить автопрохождение</h3><p>Отдельная кнопка заполняет распознанные варианты, обычные поля и списки и переходит к следующим заданиям. На перетаскивании, специальном редакторе или неоднозначном ответе процесс остановится. Перепроверка — дополнительный API-запрос. Финальная сдача отдельно включается в настройках; Esc останавливает процесс.</p></section><section><h3>Обновить расширение</h3><p>Скачай новый архив, замени файлы в папке расширения, нажми кнопку обновления на странице расширений браузера и перезагрузи страницу задания. Новые версии публикуем в <a href="https://t.me/CDZGIVE" target="_blank" rel="noopener noreferrer">@CDZGIVE</a>.</p></section><section><h3>О ключе, данных и ответах</h3><p>По умолчанию задания отправляются напрямую выбранному ИИ-провайдеру с твоим ключом. Личная база хранится в браузере. Серверный режим, страницы разборов на сайте и Telegram доступны отдельно; они передают данные проекту.</p><p>ИИ может ошибаться — проверяй решения перед отправкой. Проверяй область снимка и исключай личные сведения. Подробнее — в <a href="/privacy">политике конфиденциальности</a> и <a href="/terms">условиях использования</a>.</p></section></div>
   </main>
-  <footer class="footer wrap"><span class="footer-brand">РешуЦДЗ <span>· страница проекта</span></span><nav aria-label="Документы"><a href="https://github.com/var017986-ship-it/cdz-give" target="_blank" rel="noopener noreferrer">GitHub ↗</a><a href="/privacy">Конфиденциальность</a><a href="/terms">Условия использования</a></nav></footer>
-</body>
-</html>
+  <footer class="footer wrap"><a class="brand footer-brand" href="/"><img src="/assets/mark.svg" width="26" height="26" alt="" />РешуЦДЗ</a><span class="footer-domain">cdzgive.click</span><nav aria-label="Документы"><a href="/privacy">Конфиденциальность</a><a href="/terms">Условия использования</a></nav></footer>
+</body></html>

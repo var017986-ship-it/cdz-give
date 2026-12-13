@@ -577,6 +577,13 @@ fn javascript(body: &'static str) -> Response {
 async fn admin_script() -> Response { javascript(ADMIN_JS) }
 async fn sheet_script() -> Response { javascript(SHEET_JS) }
 
+async fn project_asset(Path(file): Path<String>) -> Response {
+    match crate::assets::project(&file) {
+        Some((mime, bytes)) => ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "public, max-age=86400"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response(),
+        None => not_found().await,
+    }
+}
+
 async fn vendor_asset(Path(file): Path<String>) -> Response {
     match crate::assets::katex(&file) {
         Some((mime, bytes)) => ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "public, max-age=86400"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response(),
@@ -2087,6 +2094,7 @@ pub fn build(ctx: Ctx) -> Router {
         .route("/cdz-extension.zip", get(extension_zip))
         .route("/styles.css", get(styles))
         .route("/project.css", get(project_styles))
+        .route("/assets/{*file}", get(project_asset))
         .route("/app.js", get(script))
         .route("/admin.js", get(admin_script))
         .route("/sheet.js", get(sheet_script))
@@ -2219,6 +2227,10 @@ mod tests {
         assert_eq!(admin.status(), StatusCode::FORBIDDEN); assert_eq!(admin.headers()[header::CACHE_CONTROL], "no-store");
         let asset = client.get(format!("{base}/vendor/katex/fonts/KaTeX_Main-Regular.woff2")).send().await.unwrap();
         assert_eq!(asset.status(), StatusCode::OK);
+        let font = client.get(format!("{base}/assets/golos-text-cyrillic.woff2")).send().await.unwrap();
+        assert_eq!(font.status(), StatusCode::OK);
+        assert_eq!(font.headers()[header::CONTENT_TYPE], "font/woff2");
+        assert!(crate::assets::project("../.env").is_none());
         server.abort(); let _ = server.await; drop(state); std::fs::remove_dir_all(dir).ok();
     }
 

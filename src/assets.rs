@@ -1,4 +1,18 @@
 // Bundled assets. Exact matching prevents filesystem and traversal access.
+pub fn project(file: &str) -> Option<(&'static str, &'static [u8])> {
+    match file {
+        "fonts.css" => Some(("text/css; charset=utf-8", include_bytes!("../public/assets/fonts.css"))),
+        "golostext-OFL.txt" => Some(("text/plain; charset=utf-8", include_bytes!("../public/assets/golostext-OFL.txt"))),
+        "unbounded-OFL.txt" => Some(("text/plain; charset=utf-8", include_bytes!("../public/assets/unbounded-OFL.txt"))),
+        "mark.svg" => Some(("image/svg+xml", include_bytes!("../public/assets/mark.svg"))),
+        "golos-text-cyrillic.woff2" => Some(("font/woff2", include_bytes!("../public/assets/golos-text-cyrillic.woff2"))),
+        "golos-text-latin.woff2" => Some(("font/woff2", include_bytes!("../public/assets/golos-text-latin.woff2"))),
+        "unbounded-cyrillic.woff2" => Some(("font/woff2", include_bytes!("../public/assets/unbounded-cyrillic.woff2"))),
+        "unbounded-latin.woff2" => Some(("font/woff2", include_bytes!("../public/assets/unbounded-latin.woff2"))),
+        _ => None,
+    }
+}
+
 pub fn katex(file: &str) -> Option<(&'static str, &'static [u8])> {
     match file {
         "auto-render.min.js" => Some(("text/javascript; charset=utf-8", include_bytes!("../extension/vendor/katex/auto-render.min.js"))),
