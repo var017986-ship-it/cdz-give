@@ -1,0 +1,15 @@
+node_modules/
+target/
+.env
+data/
+vault-key.txt
+*.log
+*.exe
+public/cdz-extension.zip
+public/cdz-extension.zip.sha256
+*.pem
+*.key
+*.ppk
+*.db
+*.db-wal
+*.db-shm

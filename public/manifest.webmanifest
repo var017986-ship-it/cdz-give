@@ -1,0 +1,19 @@
+{
+  "name": "РешуЦДЗ — страница проекта",
+  "short_name": "РешуЦДЗ",
+  "description": "Расширение РешуЦДЗ, инструкция установки и новости проекта.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "browser",
+  "background_color": "#F6F8FB",
+  "theme_color": "#1D4ED8",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

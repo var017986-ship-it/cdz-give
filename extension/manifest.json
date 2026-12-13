@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "РешуЦДЗ — разбор заданий",
+  "version": "1.4.0",
+  "minimum_chrome_version": "102",
+  "description": "Разбор заданий со своим API-ключом, личная база, подсказки, автозаполнение и прохождение поддерживаемых тестов.",
+  "options_page": "options.html",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "contextMenus",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://cdzgive.click/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "РешуЦДЗ",
+    "default_icon": {
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "commands": {
+    "solve-screen": {
+      "suggested_key": {
+        "default": "Alt+S"
+      },
+      "description": "Разобрать задание на экране"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.mos.ru/*",
+        "*://*.yaklass.ru/*",
+        "*://*.resh.edu.ru/*",
+        "*://*.uchi.ru/*",
+        "*://*.foxford.ru/*",
+        "*://*.sdamgia.ru/*",
+        "*://*.skysmart.ru/*"
+      ],
+      "js": [
+        "autopilot.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

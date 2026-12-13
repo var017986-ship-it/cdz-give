@@ -1,0 +1,16 @@
+[Unit]
+Description=CDZ Solver bot and website
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/cdz
+EnvironmentFile=/opt/cdz/.env
+ExecStart=/opt/cdz/cdz-solver
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

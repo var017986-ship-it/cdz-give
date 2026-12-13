@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>РешуЦДЗ</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        margin: 0;
+        width: 310px;
+        padding: 16px;
+        background: #F6F8FB;
+        color: #0F172A;
+        font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #0B1120;
+          color: #F1F5F9;
+        }
+        .card {
+          background: #111827 !important;
+          border-color: #263244 !important;
+        }
+        .btn-sec {
+          background: #1E293B !important;
+          color: #F1F5F9 !important;
+          border-color: #3B4961 !important;
+        }
+        .muted {
+          color: #94A3B8 !important;
+        }
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 16px;
+        font-weight: 700;
+      }
+      .mark {
+        display: grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        background: #1D4ED8;
+        color: #FFFFFF;
+        font-size: 13px;
+      }
+      .muted {
+        margin: 0 0 12px;
+        font-size: 12.5px;
+        color: #475569;
+      }
+      .actions {
+        display: grid;
+        gap: 8px;
+      }
+      button {
+        width: 100%;
+        padding: 9px 12px;
+        border-radius: 10px;
+        font: inherit;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: left;
+        display: grid;
+        gap: 2px;
+      }
+      .btn-sub {
+        font-size: 11.5px;
+        font-weight: 400;
+        opacity: 0.85;
+      }
+      .btn-pri {
+        border: 0;
+        background: #1D4ED8;
+        color: #FFFFFF;
+      }
+      .btn-pri:hover {
+        background: #1E40AF;
+      }
+      .btn-sec {
+        border: 1px solid #CBD5E1;
+        background: #FFFFFF;
+        color: #0F172A;
+      }
+      .btn-sec:hover {
+        border-color: #1D4ED8;
+      }
+      .err {
+        margin: 10px 0 0;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: #FEF2F2;
+        color: #B91C1C;
+        font-size: 12.5px;
+      }
+      .foot {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 14px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(148, 163, 184, 0.25);
+        font-size: 12px;
+      }
+      a {
+        color: #2563EB;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      .auto-card {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 10px;
+        padding: 9px 11px;
+        border: 1px solid #CBD5E1;
+        border-radius: 10px;
+        background: #FFFFFF;
+        cursor: pointer;
+      }
+      .auto-card-text {
+        display: grid;
+        gap: 1px;
+      }
+      .auto-card-text strong {
+        font-size: 13px;
+      }
+      .auto-card-text span {
+        font-size: 11px;
+        color: #475569;
+      }
+      .switch {
+        position: relative;
+        width: 38px;
+        height: 22px;
+        flex-shrink: 0;
+      }
+      .switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+      .slider {
+        position: absolute;
+        inset: 0;
+        border-radius: 999px;
+        background: #CBD5E1;
+        transition: background-color 150ms ease;
+      }
+      .slider::before {
+        content: "";
+        position: absolute;
+        left: 3px;
+        top: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #FFFFFF;
+        transition: transform 150ms ease;
+      }
+      .switch input:checked + .slider {
+        background: #1D4ED8;
+      }
+      .switch input:checked + .slider::before {
+        transform: translateX(16px);
+      }
+      @media (prefers-color-scheme: dark) {
+        .auto-card {
+          background: #111827 !important;
+          border-color: #263244 !important;
+        }
+        .auto-card-text span {
+          color: #94A3B8 !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="head">
+      <span class="brand">
+        <span class="mark">✓</span>
+        <span>РешуЦДЗ</span>
+      </span>
+      <span class="muted" style="margin:0">Alt+S</span>
+    </div>
+    <p class="muted">Свой ключ ИИ, разбор заданий и личная база. Автопрохождение запускается отдельной кнопкой.</p>
+
+    <label class="auto-card" for="auto-helper-toggle">
+      <div class="auto-card-text">
+        <strong>Авто-подсказки</strong>
+        <span>Сам отслеживает новые задания и подсвечивает ответы</span>
+      </div>
+      <span class="switch">
+        <input type="checkbox" id="auto-helper-toggle" />
+        <span class="slider"></span>
+      </span>
+    </label>
+
+    <div class="actions">
+      <button id="btn-ai-options" class="btn-sec" type="button"><span>Ключи и модели</span><span class="btn-sub">Добавить свой ключ DeepSeek или OpenRouter</span></button>
+      <button id="btn-autopilot" class="btn-pri" type="button"><span>Заполнить и пройти тест</span><span class="btn-sub">Перепроверка, ввод ответов, переходы · Esc — стоп</span></button>
+      <button id="btn-screen" class="btn-pri" type="button">
+        <span>Разобрать это задание (Alt+S)</span>
+        <span class="btn-sub">Пролистает задачу, откроет списки и объяснит ответ</span>
+      </button>
+      <button id="btn-walk" class="btn-sec" type="button">
+        <span>Разобрать все задания по очереди</span>
+        <span class="btn-sub">Пройдёт по номерам и соберёт ответы в список</span>
+      </button>
+      <button id="btn-area" class="btn-sec" type="button">
+        <span>Обвести область мышью</span>
+        <span class="btn-sub">Сделать снимок отдельной схемы или графика</span>
+      </button>
+      <button id="btn-open" class="btn-sec" type="button">
+        <span>Открыть панель помощника</span>
+        <span class="btn-sub">Показать окно подсказок справа на странице</span>
+      </button>
+    </div>
+
+    <p id="err" class="err" hidden></p>
+
+    <div class="foot">
+      <a href="https://cdzgive.click" target="_blank" rel="noopener">Открыть сайт</a>
+      <a href="https://t.me/CDZGIVE" target="_blank" rel="noopener">Обновления</a>
+      <a href="https://cdzgive.click/extension" target="_blank" rel="noopener">Инструкция</a>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
