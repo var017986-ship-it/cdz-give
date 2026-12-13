@@ -29,6 +29,8 @@ const STYLES_CSS: &str = include_str!("../public/styles.css");
 const PROJECT_CSS: &str = include_str!("../public/project.css");
 const APP_JS: &str = include_str!("../public/app.js");
 const ADMIN_HTML: &str = include_str!("../public/admin.html");
+const ADMIN_JS: &str = include_str!("../public/admin.js");
+const SHEET_JS: &str = include_str!("../public/sheet.js");
 const EXTENSION_HTML: &str = include_str!("../public/extension.html");
 const EXTENSION_ZIP: &[u8] = include_bytes!("../public/cdz-extension.zip");
 const MANIFEST_JSON: &str = include_str!("../public/manifest.webmanifest");
@@ -116,6 +118,39 @@ impl Limits {
 struct WindowBucket {
     count: u32,
     reset_at: Instant,
+}
+
+/// Reserve before awaiting a provider; cancellation and errors refund this window.
+struct DailyPermit<'a> {
+    limits: &'a std::sync::Mutex<Limits>,
+    ip: String,
+    window: Instant,
+    committed: bool,
+}
+
+impl<'a> DailyPermit<'a> {
+    fn reserve(limits: &'a std::sync::Mutex<Limits>, ip: &str) -> Result<Self, AppError> {
+        let mut guard = limits.lock().unwrap();
+        if guard.peek(ip).is_err() {
+            return Err(AppError::new(429, "rate_limited", "Дневной лимит ИИ исчерпан."));
+        }
+        guard.consume(ip);
+        let window = guard.buckets.get(ip).unwrap().reset_at;
+        Ok(Self { limits, ip: ip.to_string(), window, committed: false })
+    }
+    fn commit(&mut self) { self.committed = true; }
+}
+
+impl Drop for DailyPermit<'_> {
+    fn drop(&mut self) {
+        if !self.committed {
+            if let Ok(mut guard) = self.limits.lock() {
+                if let Some(bucket) = guard.buckets.get_mut(&self.ip) {
+                    if bucket.reset_at == self.window { bucket.count = bucket.count.saturating_sub(1); }
+                }
+            }
+        }
+    }
 }
 
 struct WindowLimits {
@@ -394,7 +429,7 @@ fn data_url(input: &str) -> Result<(Vec<u8>, String), AppError> {
 
     let mime = meta
         .strip_prefix("data:")
-        .filter(|mime| mime.starts_with("image/"))
+        .filter(|mime| matches!(*mime, "image/png" | "image/jpeg" | "image/webp"))
         .ok_or_else(|| AppError::new(400, "bad_image", "Загрузите картинку (PNG, JPG или WEBP)."))?;
 
     let cleaned: String = payload.chars().filter(|ch| !ch.is_whitespace()).collect();
@@ -405,6 +440,13 @@ fn data_url(input: &str) -> Result<(Vec<u8>, String), AppError> {
     if bytes.is_empty() {
         return Err(AppError::new(400, "bad_image", "Не удалось прочитать картинку."));
     }
+    let valid_magic = match mime {
+        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
+        "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+        _ => false,
+    };
+    if !valid_magic { return Err(AppError::new(400, "bad_image", "Содержимое файла не соответствует формату изображения.")); }
     Ok((bytes, mime.to_string()))
 }
 
@@ -528,6 +570,20 @@ async fn project_styles() -> Response {
         .into_response()
 }
 
+fn javascript(body: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=300"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], body).into_response()
+}
+
+async fn admin_script() -> Response { javascript(ADMIN_JS) }
+async fn sheet_script() -> Response { javascript(SHEET_JS) }
+
+async fn vendor_asset(Path(file): Path<String>) -> Response {
+    match crate::assets::katex(&file) {
+        Some((mime, bytes)) => ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "public, max-age=86400"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response(),
+        None => not_found().await,
+    }
+}
+
 async fn script() -> Response {
     (
         [
@@ -611,6 +667,7 @@ async fn solve(
     let request: SolveRequest = serde_json::from_slice(&body)
         .map_err(|_| AppError::new(400, "bad_json", "Некорректный JSON в запросе"))?;
 
+    let mut permit = None;
     let clean_task_img = crate::store::sanitize_task_image(&request.task_image);
     let mut result = if !request.text.trim().is_empty() {
         if let Some(cached) =
@@ -618,7 +675,7 @@ async fn solve(
         {
             cached
         } else {
-            check_peek_limit(&state.limits, &ip)?;
+            permit = Some(DailyPermit::reserve(&state.limits, &ip)?);
             service::solve_text(&state.ctx, &request.text, &clean_task_img, "web").await?
         }
     } else {
@@ -628,17 +685,15 @@ async fn solve(
         {
             cached
         } else {
-            check_peek_limit(&state.limits, &ip)?;
+            permit = Some(DailyPermit::reserve(&state.limits, &ip)?);
             service::solve_image(&state.ctx, &image, &mime, &request.hint, &clean_task_img, "web")
                 .await?
         }
     };
 
-    let remaining = if !result.cached {
-        state.limits.lock().unwrap().consume(&ip)
-    } else {
-        state.limits.lock().unwrap().remaining(&ip)
-    };
+    if !result.cached { if let Some(reserved) = permit.as_mut() { reserved.commit(); } }
+    drop(permit);
+    let remaining = state.limits.lock().unwrap().remaining(&ip);
     result.remaining_limit = Some(remaining);
 
     Ok(Json(result))
@@ -663,10 +718,11 @@ async fn retry(
             "Недействительный токен действия",
         ));
     }
-    check_peek_limit(&state.limits, &ip)?;
+    let mut permit = DailyPermit::reserve(&state.limits, &ip)?;
 
     let mut result = service::retry_answer(&state.ctx, request.id, "web").await?;
-    result.remaining_limit = Some(state.limits.lock().unwrap().consume(&ip));
+    permit.commit();
+    result.remaining_limit = Some(state.limits.lock().unwrap().remaining(&ip));
     Ok(Json(result))
 }
 
@@ -1237,23 +1293,8 @@ fn render_sheet_html(sheet: &SharedSheet, site: &str) -> String {
     <meta name="theme-color" content="#F6F8FB" />
     <title>{title} — ответы | РешуЦДЗ</title>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <script>
-      (function () {{
-        try {{
-          var t = localStorage.getItem('cdz-theme-v1');
-          if (!t && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) t = 'dark';
-          if (t === 'dark') {{
-            document.documentElement.dataset.theme = 'dark';
-            var m = document.querySelector('meta[name="theme-color"]');
-            if (m) m.content = '#0B1120';
-          }}
-        }} catch (e) {{}}
-      }})();
-    </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+
+<link rel="stylesheet" href="/vendor/katex/katex.min.css" />
     <link rel="stylesheet" href="/styles.css?v=3" />
     <style>
       .sheet-summary {{ margin-bottom: 16px; }}
@@ -1287,6 +1328,7 @@ fn render_sheet_html(sheet: &SharedSheet, site: &str) -> String {
       [data-theme="dark"] .pair-r {{ color: #93C5FD; }}
       [data-theme="dark"] .badge-ok {{ color: #86EFAC; }}
     </style>
+    <script src="/sheet.js?v=1" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -1332,55 +1374,9 @@ fn render_sheet_html(sheet: &SharedSheet, site: &str) -> String {
       <img id="sheet-lightbox-img" alt="Увеличенное фото задания" />
     </div>
 
-    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-    <script>
-      document.addEventListener('DOMContentLoaded', function () {{
-        if (window.renderMathInElement) {{
-          window.renderMathInElement(document.querySelector('main'), {{
-            delimiters: [
-              {{ left: '$$', right: '$$', display: true }},
-              {{ left: '$', right: '$', display: false }}
-            ],
-            throwOnError: false
-          }});
-        }}
-        function bindCopy(btn, labelAfter) {{
-          if (!btn) return;
-          var orig = btn.textContent;
-          btn.addEventListener('click', function () {{
-            if (!navigator.clipboard) return;
-            navigator.clipboard.writeText(btn.dataset.copy || '').then(function () {{
-              btn.textContent = labelAfter;
-              setTimeout(function () {{ btn.textContent = orig; }}, 1500);
-            }});
-          }});
-        }}
-        bindCopy(document.getElementById('copy-link'), 'Ссылка скопирована ✓');
-        bindCopy(document.getElementById('copy-all'), 'Ответы скопированы ✓');
-        document.querySelectorAll('.copy-item').forEach(function (b) {{ bindCopy(b, 'Скопировано ✓'); }});
+    <script defer src="/vendor/katex/katex.min.js"></script>
+    <script defer src="/vendor/katex/auto-render.min.js"></script>
 
-        var lb = document.getElementById('sheet-lightbox');
-        var lbImg = document.getElementById('sheet-lightbox-img');
-        var lbClose = document.getElementById('sheet-lightbox-close');
-        function closeLb() {{
-          if (!lb) return;
-          lb.hidden = true;
-          if (lbImg) lbImg.removeAttribute('src');
-        }}
-        document.querySelectorAll('.sheet-photo-btn[data-zoom-src]').forEach(function (btn) {{
-          btn.addEventListener('click', function () {{
-            var src = btn.getAttribute('data-zoom-src');
-            if (!src || !lb || !lbImg) return;
-            lbImg.src = src;
-            lb.hidden = false;
-          }});
-        }});
-        if (lbClose) lbClose.addEventListener('click', closeLb);
-        if (lb) lb.addEventListener('click', function (e) {{ if (e.target === lb) closeLb(); }});
-        document.addEventListener('keydown', function (e) {{ if (e.key === 'Escape' && lb && !lb.hidden) closeLb(); }});
-      }});
-    </script>
   </body>
 </html>"##,
         title = escape_html(&sheet.title),
@@ -1917,14 +1913,28 @@ async fn vault_json(
 }
 
 pub fn allowed_cors_origin(origin: &str, public_url: &str) -> bool {
-    let trimmed = origin.trim();
-    if trimmed.is_empty() {
-        return false;
+    let Ok(url) = reqwest::Url::parse(origin.trim()) else { return false; };
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() || !matches!(url.path(), "" | "/") { return false; }
+    let host = url.host_str().unwrap_or("");
+    match url.scheme() {
+        "chrome-extension" => url.port().is_none() && host.len() == 32 && host.bytes().all(|c| (b'a'..=b'p').contains(&c)),
+        "moz-extension" => url.port().is_none() && host.len() == 36 && host.bytes().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == b'-' } else { c.is_ascii_hexdigit() }),
+        "https" | "http" => reqwest::Url::parse(public_url).map(|site| url.origin() == site.origin()).unwrap_or(false),
+        _ => false,
     }
-    if trimmed.starts_with("chrome-extension://") || trimmed.starts_with("moz-extension://") {
-        return true;
+}
+
+fn validate_api_write(method: &Method, path: &str, headers: &HeaderMap, public_url: &str) -> Result<(), AppError> {
+    if !path.starts_with("/api/") || !matches!(*method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE) { return Ok(()); }
+    if let Some(origin) = headers.get(header::ORIGIN) {
+        let origin = origin.to_str().map_err(|_| AppError::new(400, "bad_origin", "Некорректный источник запроса"))?;
+        if !allowed_cors_origin(origin, public_url) { return Err(AppError::new(403, "forbidden_origin", "Запрос с этого сайта запрещён")); }
     }
-    trimmed == public_url.trim_end_matches('/')
+    if matches!(*method, Method::POST | Method::PUT | Method::PATCH) {
+        let json = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).and_then(|v| v.split(';').next()).map(str::trim).map(|v| v.eq_ignore_ascii_case("application/json")).unwrap_or(false);
+        if !json { return Err(AppError::new(415, "unsupported_media_type", "Используйте Content-Type: application/json")); }
+    }
+    Ok(())
 }
 
 fn apply_cors_headers(headers: &mut HeaderMap, origin: &str) {
@@ -1969,6 +1979,9 @@ async fn extension_cors(
         return resp;
     }
 
+    if let Err(error) = validate_api_write(req.method(), &path, req.headers(), &state.ctx.config.public_url) {
+        return error.into_response();
+    }
     let mut resp = next.run(req).await;
     if allowed {
         apply_cors_headers(resp.headers_mut(), origin.as_deref().unwrap_or(""));
@@ -2007,8 +2020,11 @@ async fn global_rate_limit(
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
+    let private_response = req.uri().path().starts_with("/api/") || req.uri().path().starts_with("/s/");
+    let static_document = matches!(req.uri().path(), "/" | "/index.html" | "/extension" | "/privacy" | "/terms");
     let mut resp = next.run(req).await;
     let headers = resp.headers_mut();
+    if private_response { headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store")); }
     headers.entry(header::X_CONTENT_TYPE_OPTIONS).or_insert_with(|| {
         HeaderValue::from_static("nosniff")
     });
@@ -2033,9 +2049,11 @@ async fn security_headers(req: Request, next: Next) -> Response {
         headers
             .entry(header::CONTENT_SECURITY_POLICY)
             .or_insert_with(|| {
-                HeaderValue::from_static(
-                    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
-                )
+                HeaderValue::from_static(if static_document {
+                    "default-src 'none'; script-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+                } else {
+                    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+                })
             });
     }
     resp
@@ -2070,6 +2088,9 @@ pub fn build(ctx: Ctx) -> Router {
         .route("/styles.css", get(styles))
         .route("/project.css", get(project_styles))
         .route("/app.js", get(script))
+        .route("/admin.js", get(admin_script))
+        .route("/sheet.js", get(sheet_script))
+        .route("/vendor/katex/{*file}", get(vendor_asset))
         .route("/manifest.webmanifest", get(manifest))
         .route("/sw.js", get(service_worker))
         .route("/icon.svg", get(icon_svg))
@@ -2120,6 +2141,86 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::service::AppCtx;
+
+    #[test]
+    fn api_writes_reject_cross_site_and_non_json_requests() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
+        headers.insert(header::ORIGIN, HeaderValue::from_static("https://attacker.example"));
+        assert_eq!(validate_api_write(&Method::POST, "/api/solve", &headers, "https://cdzgive.click").unwrap_err().status, 403);
+        headers.insert(header::ORIGIN, HeaderValue::from_static("null"));
+        assert!(validate_api_write(&Method::POST, "/api/solve", &headers, "https://cdzgive.click").is_err());
+        headers.insert(header::ORIGIN, HeaderValue::from_static("https://cdzgive.click"));
+        assert!(validate_api_write(&Method::POST, "/api/solve", &headers, "https://cdzgive.click").is_ok());
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain"));
+        assert_eq!(validate_api_write(&Method::POST, "/api/solve", &headers, "https://cdzgive.click").unwrap_err().status, 415);
+        headers.remove(header::CONTENT_TYPE);
+        assert!(validate_api_write(&Method::DELETE, "/api/sheet/test", &headers, "https://cdzgive.click").is_ok());
+        headers.remove(header::ORIGIN);
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        assert!(validate_api_write(&Method::POST, "/api/solve", &headers, "https://cdzgive.click").is_ok());
+    }
+
+    #[test]
+    fn cors_rejects_malformed_extension_origins_and_userinfo() {
+        for origin in ["chrome-extension://", "chrome-extension://evil.invalid", "chrome-extension://abcdefghijklmnopabcdefghijklmnop/path", "https://cdzgive.click@evil.example", "https://cdzgive.click/?x=1", "https://cdzgive.click.evil.example"] {
+            assert!(!allowed_cors_origin(origin, "https://cdzgive.click"), "accepted {origin}");
+        }
+    }
+
+    #[test]
+    fn daily_permit_prevents_parallel_overdraw_and_refunds_failures() {
+        let limits = std::sync::Mutex::new(Limits::new(1));
+        {
+            let _pending = DailyPermit::reserve(&limits, "test").unwrap();
+            assert!(DailyPermit::reserve(&limits, "test").is_err());
+            assert_eq!(limits.lock().unwrap().remaining("test"), 0);
+        }
+        assert_eq!(limits.lock().unwrap().remaining("test"), 1);
+        let mut done = DailyPermit::reserve(&limits, "test").unwrap(); done.commit(); drop(done);
+        assert_eq!(limits.lock().unwrap().remaining("test"), 0);
+    }
+
+    #[test]
+    fn old_permit_does_not_refund_a_new_daily_window() {
+        let limits = std::sync::Mutex::new(Limits::new(1));
+        let old = DailyPermit::reserve(&limits, "test").unwrap();
+        limits.lock().unwrap().buckets.get_mut("test").unwrap().reset_at += Duration::from_secs(60);
+        drop(old);
+        assert_eq!(limits.lock().unwrap().remaining("test"), 0);
+    }
+
+    #[test]
+    fn upload_rejects_svg_and_disguised_images() {
+        assert!(data_url("data:image/svg+xml;base64,PHN2Zy8+").is_err());
+        assert!(data_url("data:image/png;base64,PHN2Zy8+").is_err());
+        assert!(data_url("data:image/jpeg;base64,/9j/AAAA").is_ok());
+        assert!(crate::assets::katex("../../.env").is_none());
+        assert!(crate::assets::katex("katex.min.js").is_some());
+        assert!(crate::assets::katex("auto-render.min.js").is_some());
+    }
+
+    #[tokio::test]
+    async fn live_router_enforces_security_headers_and_write_validation() {
+        let (state, dir) = test_web_state("test-admin-secret");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = build(state.ctx.clone());
+        let server = tokio::spawn(async move { axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap(); });
+        let client = reqwest::Client::new(); let base = format!("http://{addr}");
+        let response = client.get(&base).send().await.unwrap();
+        let csp = response.headers().get(header::CONTENT_SECURITY_POLICY).unwrap().to_str().unwrap();
+        assert!(csp.contains("script-src 'none';")); assert!(!csp.contains("unsafe-inline"));
+        let blocked = client.post(format!("{base}/api/solve")).header("Origin", "https://attacker.example").header("Content-Type", "application/json").body("{}").send().await.unwrap();
+        assert_eq!(blocked.status(), StatusCode::FORBIDDEN); assert_eq!(blocked.headers()[header::CACHE_CONTROL], "no-store");
+        let wrong_type = client.post(format!("{base}/api/solve")).header("Content-Type", "text/plain").body("{}").send().await.unwrap();
+        assert_eq!(wrong_type.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let admin = client.get(format!("{base}/api/admin/overview")).send().await.unwrap();
+        assert_eq!(admin.status(), StatusCode::FORBIDDEN); assert_eq!(admin.headers()[header::CACHE_CONTROL], "no-store");
+        let asset = client.get(format!("{base}/vendor/katex/fonts/KaTeX_Main-Regular.woff2")).send().await.unwrap();
+        assert_eq!(asset.status(), StatusCode::OK);
+        server.abort(); let _ = server.await; drop(state); std::fs::remove_dir_all(dir).ok();
+    }
 
     fn test_web_state(admin_token: &str) -> (WebState, std::path::PathBuf) {
         let nanos = SystemTime::now()
@@ -2202,11 +2303,11 @@ mod tests {
     #[test]
     fn cors_allows_only_extensions_and_public_origin() {
         assert!(allowed_cors_origin(
-            "chrome-extension://abcdef123456",
+            "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
             "https://cdzgive.click"
         ));
         assert!(allowed_cors_origin(
-            "moz-extension://1234-5678",
+            "moz-extension://12345678-1234-1234-1234-123456789abc",
             "https://cdzgive.click"
         ));
         assert!(allowed_cors_origin(
@@ -2373,5 +2474,11 @@ mod tests {
         assert!(html.contains(&valid_jpeg));
         assert!(!html.contains("data:image/svg+xml"));
         assert!(!html.contains("PHN2Zz48L3N2Zz4="));
+        assert!(html.contains("/vendor/katex/auto-render.min.js"));
+        assert!(!html.contains("fonts.gstatic.com"));
+        assert!(!html.contains("cdn.jsdelivr.net"));
+        for path in ["katex.min.js", "auto-render.min.js", "katex.min.css"] {
+            assert!(crate::assets::katex(path).is_some());
+        }
     }
 }

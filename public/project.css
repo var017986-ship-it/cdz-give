@@ -120,4 +120,8 @@ code { font-family: Consolas, monospace; background: var(--sky); padding: 2px 6p
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .link-card { transition: none; }
+  .link-card:hover { transform: none; }
 }
+
+@media (hover: none), (pointer: coarse) { .link-card:hover { transform: none; } }
+.header nav a { min-height: 32px; display: inline-flex; align-items: center; }

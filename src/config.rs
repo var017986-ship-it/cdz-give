@@ -192,6 +192,16 @@ pub fn parse_routes(
     parse_all_routes(raw, &pool)
 }
 
+fn resolve_action_secret(explicit: &str, admin: &str, export: &str, bot: &str) -> String {
+    if !explicit.is_empty() { return explicit.to_string(); }
+    if !admin.is_empty() || !export.is_empty() || !bot.is_empty() {
+        return crate::store::sha256_hex(&format!("cdz:{admin}:{export}:{bot}"));
+    }
+    let mut entropy = [0u8; 32];
+    getrandom::fill(&mut entropy).expect("OS randomness is required for action tokens");
+    entropy.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 impl Config {
     pub fn from_env() -> Self {
         let admin_ids = env::var("ADMIN_IDS")
@@ -280,11 +290,7 @@ impl Config {
         let admin_token = env_or("ADMIN_TOKEN", "");
         let db_export_key = env_or("DB_EXPORT_KEY", "");
         let action_secret_env = env_or("ACTION_SECRET", "");
-        let action_secret = if action_secret_env.is_empty() {
-            crate::store::sha256_hex(&format!("cdz:{admin_token}:{db_export_key}:{bot_token}"))
-        } else {
-            action_secret_env
-        };
+        let action_secret = resolve_action_secret(&action_secret_env, &admin_token, &db_export_key, &bot_token);
 
         Config {
             host: env_or("HOST", "127.0.0.1"),
@@ -336,6 +342,16 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn action_secret_is_unpredictable_without_configured_credentials() {
+        let first = resolve_action_secret("", "", "", "");
+        let second = resolve_action_secret("", "", "", "");
+        assert_eq!(first.len(), 64);
+        assert_ne!(first, second);
+        assert_eq!(resolve_action_secret("explicit-secret", "", "", ""), "explicit-secret");
+        assert_eq!(resolve_action_secret("", "admin-secret", "", ""), crate::store::sha256_hex("cdz:admin-secret::"));
+    }
     use std::sync::Mutex;
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());

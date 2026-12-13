@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru"><head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'" />
+  <title>Разбор работы — РешуЦДЗ</title>
+  <link rel="stylesheet" href="vendor/katex/katex.min.css" /><link rel="stylesheet" href="report.css" />
+  <script src="vendor/katex/katex.min.js" defer></script><script src="report.js" defer></script>
+</head><body>
+  <a class="skip-link" href="#report">Перейти к разбору</a>
+  <div class="toolbar" aria-label="Настройки PDF">
+    <div class="toolbar-top"><a class="brand" href="https://cdzgive.click/" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">✓</span>РешуЦДЗ</a><button type="button" id="print" disabled>Сохранить PDF <span aria-hidden="true">↓</span></button></div>
+    <div class="preferences"><label><input id="show-explanations" type="checkbox" checked /> С объяснениями</label><label><input id="show-images" type="checkbox" checked /> С фото заданий</label><label><input id="one-per-page" type="checkbox" /> Задание с новой страницы</label></div>
+    <p id="status" role="status" aria-live="polite">Готовлю разбор…</p>
+    <p class="print-help">В окне печати выберите «Сохранить как PDF» или «Microsoft Print to PDF». Макет рассчитан на A4. Для чистого файла выключите колонтитулы браузера.</p>
+  </div>
+  <main id="report" class="report" aria-busy="true">
+    <header class="report-head"><p class="eyebrow">РЕШУЦДЗ / РАЗБОР РАБОТЫ</p><h1 id="report-title">Разбор заданий</h1><p id="report-meta" class="report-meta"></p><p class="report-note">Ответы ИИ могут содержать ошибки. Статус подтверждения не заменяет проверку преподавателя.</p></header>
+    <div id="tasks" class="tasks"></div>
+    <footer class="report-footer"><strong>РешуЦДЗ</strong><span>Личный разбор · создан в вашем браузере</span></footer>
+  </main>
+</body></html>

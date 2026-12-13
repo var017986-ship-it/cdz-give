@@ -56,3 +56,4 @@ document.getElementById('btn-open').addEventListener('click', () => trigger('OPE
 
 document.getElementById('btn-ai-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
 document.getElementById('btn-autopilot').addEventListener('click', () => trigger('TRIGGER_AUTOPILOT'));
+document.getElementById('btn-pdf').addEventListener('click', () => trigger('TRIGGER_EXPORT_PDF'));

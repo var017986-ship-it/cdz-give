@@ -1,5 +1,6 @@
 const API_BASE = 'https://cdzgive.click';
 importScripts('ai-client.js');
+importScripts('report-data.js');
 const privateStorageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 
 const STORAGE_SESSIONS_V3 = 'cdz_sessions_v3';
@@ -359,6 +360,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     await privateStorageReady;
     switch (message?.type) {
+      case 'REPORT_CREATE': {
+        return withStorageLock(async () => {
+          const report = CdzReportData.prepare(message.report);
+          const key = 'cdz_pdf_reports_v1';
+          const saved = (await chrome.storage.session.get(key))[key] || {};
+          const recent = Object.entries(saved).filter(([, value]) => Date.now() - value.createdAt < 3600000).sort((a, b) => b[1].createdAt - a[1].createdAt).slice(0, 1);
+          const id = crypto.randomUUID();
+          await chrome.storage.session.set({ [key]: { ...Object.fromEntries(recent), [id]: report } });
+          await chrome.tabs.create({ url: chrome.runtime.getURL('report.html') + '?id=' + id });
+          return { ok: true };
+        });
+      }
+      case 'REPORT_GET': {
+        if (!CdzAI.isTrusted(sender)) throw new Error('Предпросмотр доступен только на странице расширения.');
+        if (!/^[a-f0-9-]{36}$/.test(String(message.id || ''))) throw new Error('Некорректная ссылка предпросмотра.');
+        const key = 'cdz_pdf_reports_v1';
+        const reports = (await chrome.storage.session.get(key))[key] || {};
+        const report = reports[message.id];
+        if (!report || Date.now() - report.createdAt >= 3600000) throw new Error('Предпросмотр устарел. Создайте PDF заново из панели.');
+        return { ok: true, report };
+      }
       case 'AI_GET_CONFIG':
         return { ok: true, config: await CdzAI.publicConfig() };
       case 'AI_SAVE_CONFIG':
@@ -382,7 +404,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const msg = err?.message || '';
           if (/all_urls|activeTab|permission/i.test(msg)) {
             throw new Error(
-              'Нет разрешения на снимок экрана. Откройте chrome://extensions и нажмите ↻ у «РешуЦДЗ» (версия 1.4.0), затем F5 на странице.',
+              'Нет разрешения на снимок экрана. Откройте chrome://extensions и нажмите ↻ у «РешуЦДЗ» (версия 1.4.1), затем F5 на странице.',
             );
           }
           throw err;

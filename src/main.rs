@@ -1,4 +1,5 @@
 mod ai;
+mod assets;
 mod config;
 mod error;
 mod matcher;

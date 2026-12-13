@@ -189,6 +189,8 @@
           color: #94A3B8 !important;
         }
       }
+      .switch input:focus-visible + .slider { outline: 3px solid #2762da; outline-offset: 4px; }
+      @media (prefers-reduced-motion: reduce) { .slider, .slider::before { transition: none; } }
     </style>
   </head>
   <body>
@@ -214,6 +216,7 @@
 
     <div class="actions">
       <button id="btn-ai-options" class="btn-sec" type="button"><span>Ключи и модели</span><span class="btn-sub">Добавить свой ключ DeepSeek или OpenRouter</span></button>
+      <button id="btn-pdf" class="btn-sec" type="button"><span>Создать PDF с ответами</span><span class="btn-sub">Задания, формулы и объяснения в одном документе</span></button>
       <button id="btn-autopilot" class="btn-pri" type="button"><span>Заполнить и пройти тест</span><span class="btn-sub">Перепроверка, ввод ответов, переходы · Esc — стоп</span></button>
       <button id="btn-screen" class="btn-pri" type="button">
         <span>Разобрать это задание (Alt+S)</span>

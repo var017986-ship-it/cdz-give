@@ -3445,6 +3445,7 @@
         gap: 4px;
         flex-shrink: 0;
       }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
     </style>
 
     <div class="root" id="root">
@@ -3558,6 +3559,7 @@
                   <button class="btn btn-ok" id="btn-verify-all" type="button" style="padding:4px 8px" hidden>✓ Все верны — в базу</button>
                   <button class="btn" id="btn-clear-session" type="button" style="padding:4px 8px">Очистить</button>
                   <button class="btn" id="btn-export-txt" type="button" style="padding:4px 8px">Скачать TXT</button>
+                  <button class="btn btn-pri" id="btn-export-pdf" type="button" style="padding:4px 8px">Создать PDF</button>
                 </div>
               </div>
               <div id="session-list" style="display:grid;gap:6px"></div>
@@ -5620,7 +5622,7 @@
     state.lastScan = scanCurrentDomLight();
     renderResult(item.payload, item);
     if (panelBody) {
-      panelBody.scrollTo({ top: Math.max(0, resultCard.offsetTop - 8), behavior: 'smooth' });
+      panelBody.scrollTo({ top: Math.max(0, resultCard.offsetTop - 8), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     }
   }
 
@@ -6295,7 +6297,7 @@
       if (state.hintsVisible) {
         const firstEl = state.activeHints[0]?.el;
         if (firstEl && document.contains(firstEl)) {
-          firstEl.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+          firstEl.scrollIntoView({ block: 'center', inline: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
         }
         setTimeout(renderPageHints, 220);
         btn.textContent = 'Скрыть подсказки на странице';
@@ -6385,6 +6387,13 @@
     refreshWalkButton();
   });
 
+  async function exportPdf() {
+    openPanel();
+    try { await bgCall({ type: 'REPORT_CREATE', report: { title: getTestTitle(), items: state.sessionItems } }); }
+    catch (error) { showError(error.message); }
+  }
+  $('#btn-export-pdf').addEventListener('click', exportPdf);
+
   $('#btn-export-txt').addEventListener('click', () => {
     if (state.sessionItems.length === 0) return;
     const lines = state.sessionItems.map((entry, i) => {
@@ -6452,6 +6461,8 @@
       walkAllTasks();
     } else if (message.type === 'TRIGGER_AUTOPILOT') {
       autopilot.run().catch((error) => showError(error.message));
+    } else if (message.type === 'TRIGGER_EXPORT_PDF') {
+      exportPdf();
     } else if (message.type === 'TRIGGER_AREA_SELECT') {
       if (isAgentPaused()) resumeAgent();
       startAreaSelection();

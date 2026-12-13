@@ -10,7 +10,9 @@ files = [
     "manifest.json", "background.js", "ai-client.js", "autopilot.js",
     "content.js", "popup.html", "popup.js", "options.html", "options.css",
     "options.js", "icons/icon48.png", "icons/icon128.png",
+    "report-data.js", "report.html", "report.css", "report.js",
 ]
+files += [str(path.relative_to(source)).replace("\\", "/") for path in sorted((source / "vendor").rglob("*")) if path.is_file()]
 manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
 output = root / "public" / "cdz-extension.zip"
 with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
