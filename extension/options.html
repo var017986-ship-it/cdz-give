@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Ключи и модели — РешуЦДЗ</title><link rel="stylesheet" href="options.css" /><script src="options.js" defer></script></head>
-<body><main>
-  <header><span class="mark">✓</span><div><h1>Ключи и модели</h1><p>РешуЦДЗ · настройки вашего расширения</p></div></header>
-  <form id="settings">
-    <section><h2>Как получать решения</h2>
+<html lang="ru"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Ключи и модели — РешуЦДЗ</title><link rel="icon" href="assets/mark.svg" type="image/svg+xml" /><link rel="stylesheet" href="theme.css" /><link rel="stylesheet" href="options.css" /><script src="options.js" defer></script></head><body><main>
+<nav class="page-nav" aria-label="РешуЦДЗ"><a class="brand" href="https://cdzgive.click/" target="_blank" rel="noopener noreferrer"><img src="assets/mark.svg" width="34" height="34" alt="" />РешуЦДЗ</a><a href="https://cdzgive.click/extension" target="_blank" rel="noopener noreferrer">Инструкция ↗</a></nav>
+<header class="page-heading"><p>Настройки расширения</p><h1>Ключи и модели.</h1><p class="heading-note">Подключи своего провайдера и выбери, как работает помощник.</p></header>
+<form id="settings"><div class="form-grid">
+<div class="card-shell provider-shell"><section><h2>Как получать решения</h2>
       <label>Режим<select id="mode"><option value="byok">Свой ключ → напрямую провайдеру</option><option value="server">Сервер проекта — прежний режим</option></select></label>
       <p class="note">В личном режиме ключ и база сохраняются в этом браузере. Текст и снимки получает выбранный ИИ-провайдер. Это не полностью автономный режим: провайдер обрабатывает запросы по своим правилам.</p>
       <label>Провайдер<select id="provider"><option value="deepseek">DeepSeek — основной</option><option value="openrouter">OpenRouter — выбор разных моделей</option></select></label>
@@ -14,19 +14,13 @@
       <p class="note">DeepSeek: <code>deepseek-flash</code> поддерживает текст и изображения. В OpenRouter укажите точный ID модели с поддержкой изображений. API может быть платным; расходы идут с вашего счёта.</p>
       <label>Модель перепроверки (необязательно)<input id="verify-model" type="text" maxlength="160" spellcheck="false" placeholder="Если пусто — текущая модель" /></label>
       <label class="check"><input id="verify" type="checkbox" /><span>Перепроверять ответ перед автозаполнением. Ещё один оплачиваемый запрос на задание; это не гарантия правильности.</span></label>
-    </section>
-    <section><h2>Автопрохождение</h2>
+    </section></div><div class="card-shell "><section><h2>Автопрохождение</h2>
       <p class="note">Запускается отдельной кнопкой в расширении. Поддерживаются однозначно распознанные варианты, обычные поля и списки. На неподдерживаемом элементе процесс остановится. Стоп — в панели или клавишей Esc.</p>
       <label>Не больше заданий за один запуск<input id="max-tasks" type="number" min="1" max="100" required /></label>
       <label class="check"><input id="auto-submit" type="checkbox" /><span>После заполнения всех найденных заданий автоматически нажать финальную кнопку сдачи. Это может отправить ошибочные ответы и повлиять на оценку.</span></label>
-    </section>
-    <section><h2>Передача данных проекту</h2>
+    </section></div><div class="card-shell "><section><h2>Передача данных проекту</h2>
       <label class="check"><input id="sharing" type="checkbox" /><span>Разрешить функции страниц разборов на сайте и привязки Telegram. Они передают задания и результаты серверу проекта.</span></label>
       <p class="note">В личном режиме эта настройка выключена по умолчанию. В серверном режиме задания и так отправляются проекту. Автоматическая публикация и отправка результатов дополнительно управляются настройками панели.</p>
-    </section>
-    <div class="actions"><button type="submit" class="primary">Сохранить</button><button type="button" id="test">Проверить ключ и модель</button><button type="button" id="remove-key">Удалить выбранный ключ</button></div>
+    </section></div></div><div class="actions"><button type="submit" class="primary">Сохранить</button><button type="button" id="test">Проверить ключ и модель</button><button type="button" id="remove-key">Удалить выбранный ключ</button></div>
     <p id="status" role="status" aria-live="polite"></p>
-  </form>
-  <section><h2>Личные данные</h2><p class="note">Ключ не показывается на страницах заданий и не входит в экспорт. Изображения для перепроверки хранятся только в локальном ограниченном кэше. Расширение не гарантирует удаление ФИО внутри снимка: проверьте область захвата перед отправкой.</p><button id="clear-cache" type="button">Очистить личную базу ИИ</button><p class="note">Это не удаляет отдельно сохранённую историю тестов в панели и прежние серверные записи.</p></section>
-  <footer><a href="https://cdzgive.click/extension" target="_blank" rel="noopener noreferrer">Инструкция</a><a href="https://t.me/CDZGIVE" target="_blank" rel="noopener noreferrer">Канал обновлений</a></footer>
-</main></body></html>
+  </form><div class="personal-data"><section><h2>Личные данные</h2><p class="note">Ключ не показывается на страницах заданий и не входит в экспорт. Изображения для перепроверки хранятся только в локальном ограниченном кэше. Расширение не гарантирует удаление ФИО внутри снимка: проверьте область захвата перед отправкой.</p><button id="clear-cache" type="button">Очистить личную базу ИИ</button><p class="note">Это не удаляет отдельно сохранённую историю тестов в панели и прежние серверные записи.</p></section></div><footer><a href="https://cdzgive.click/extension" target="_blank" rel="noopener noreferrer">Инструкция ↗</a><a href="https://t.me/CDZGIVE" target="_blank" rel="noopener noreferrer">Обновления в Telegram ↗</a></footer></main></body></html>

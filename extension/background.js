@@ -404,7 +404,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const msg = err?.message || '';
           if (/all_urls|activeTab|permission/i.test(msg)) {
             throw new Error(
-              'Нет разрешения на снимок экрана. Откройте chrome://extensions и нажмите ↻ у «РешуЦДЗ» (версия 1.4.1), затем F5 на странице.',
+              'Нет разрешения на снимок экрана. Откройте chrome://extensions и нажмите ↻ у «РешуЦДЗ» (версия 1.4.2), затем F5 на странице.',
             );
           }
           throw err;

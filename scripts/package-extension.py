@@ -9,7 +9,10 @@ source = root / "extension"
 files = [
     "manifest.json", "background.js", "ai-client.js", "autopilot.js",
     "content.js", "popup.html", "popup.js", "options.html", "options.css",
-    "options.js", "icons/icon48.png", "icons/icon128.png",
+    "options.js", "icons/icon48.png", "icons/icon128.png", "theme.css", "popup.css",
+    "assets/mark.svg", "assets/golos-text-cyrillic.woff2", "assets/golos-text-latin.woff2",
+    "assets/unbounded-cyrillic.woff2", "assets/unbounded-latin.woff2",
+    "assets/golostext-OFL.txt", "assets/unbounded-OFL.txt",
     "report-data.js", "report.html", "report.css", "report.js",
 ]
 files += [str(path.relative_to(source)).replace("\\", "/") for path in sorted((source / "vendor").rglob("*")) if path.is_file()]

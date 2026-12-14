@@ -2492,6 +2492,19 @@
     };
   }
 
+  // Local fonts are cosmetic. Restrictive page policies keep a system fallback.
+  if (typeof FontFace === 'function' && document.fonts && chrome.runtime?.getURL) {
+    for (const [file, range] of [
+      ['golos-text-cyrillic.woff2', 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'],
+      ['golos-text-latin.woff2', 'U+0000-00FF,U+2000-206F,U+2191,U+2193,U+2212'],
+    ]) {
+      try {
+        const face = new FontFace('CDZ Golos', `url("${chrome.runtime.getURL('assets/' + file)}")`, { weight: '400 700', unicodeRange: range });
+        face.load().then((font) => document.fonts.add(font)).catch(() => {});
+      } catch { /* The interface remains usable without the bundled font. */ }
+    }
+  }
+
   // --- Построение изолированного Shadow DOM UI -----------------------------
 
   const host = document.createElement('div');
@@ -2502,40 +2515,52 @@
   shadow.innerHTML = `
     <style>
       :host {
-        --bg: #F6F8FB;
+        --bg: #F2F6F4;
         --surface: #FFFFFF;
-        --subtle: #EFF3F9;
-        --ink: #0F172A;
-        --muted: #475569;
-        --border: #DCE3EE;
-        --accent: #1D4ED8;
-        --accent-hover: #1E40AF;
-        --accent-soft: #EFF6FF;
-        --verified: #047857;
-        --verified-bg: #ECFDF5;
-        --verified-border: #A7F3D0;
-        --danger: #B91C1C;
-        --danger-bg: #FEF2F2;
-        --shadow: 0 12px 36px rgba(15, 23, 42, 0.22);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        --subtle: #E5EFEB;
+        --ink: #193D35;
+        --muted: #52665F;
+        --border: #193D3526;
+        --accent: #193D35;
+        --accent-hover: #285D50;
+        --accent-soft: #E5EFEB;
+        --verified: #226042;
+        --verified-bg: #E7F2EB;
+        --verified-border: #C0D6C8;
+        --danger: #A63327;
+        --danger-bg: #FCECE7;
+        --shadow: 0 16px 70px -24px rgba(25,61,53,.22), 0 0 0 1px rgba(25,61,53,.05);
+        font-family: "CDZ Golos", "Golos Text", system-ui, sans-serif;
         font-size: 14px;
-        line-height: 1.45;
+        line-height: 1.55;
+
+        --on-accent: #FFFFFF;
+
+        --signal: #B94425;
+
+        --focus: #D65330;
       }
       .root[data-theme="dark"] {
-        --bg: #0B1120;
-        --surface: #111827;
-        --subtle: #1E293B;
-        --ink: #F1F5F9;
-        --muted: #94A3B8;
-        --border: #263244;
-        --accent: #3B82F6;
-        --accent-hover: #2563EB;
-        --accent-soft: rgba(59, 130, 246, 0.16);
-        --verified: #10B981;
-        --verified-bg: rgba(16, 185, 129, 0.16);
-        --verified-border: rgba(16, 185, 129, 0.36);
-        --danger: #F87171;
-        --danger-bg: rgba(239, 68, 68, 0.15);
+        --bg: #10231B;
+        --surface: #182E24;
+        --subtle: #233E30;
+        --ink: #E7F2EC;
+        --muted: #ABC3B5;
+        --border: #ABC3B52B;
+        --accent: #C4E1D2;
+        --accent-hover: #D7ECDF;
+        --accent-soft: #273F34;
+        --verified: #B2D6C1;
+        --verified-bg: #233E30;
+        --verified-border: #42624F;
+        --danger: #F3B1A2;
+        --danger-bg: #492A24;
+
+        --on-accent: #132D23;
+
+        --signal: #F2B296;
+
+        --focus: #F2B296;
       }
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
@@ -2548,9 +2573,9 @@
       }
       .hint-box {
         position: fixed;
-        border: 2.5px dashed #10B981;
+        border: 2.5px dashed #6FA187;
         border-radius: 10px;
-        background: rgba(16, 185, 129, 0.12);
+        background: rgba(111,161,135,.12);
         box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5);
         pointer-events: none;
       }
@@ -2558,11 +2583,11 @@
         position: fixed;
         padding: 3px 9px;
         border-radius: 999px;
-        background: #047857;
+        background: #226042;
         color: #FFFFFF;
         font-size: 11.5px;
         font-weight: 700;
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
+        box-shadow: 0 4px 12px rgba(25,61,53,.16);
         pointer-events: none;
         white-space: nowrap;
         max-width: 280px;
@@ -2578,14 +2603,14 @@
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 10px 15px;
+        padding: 9px 15px 9px 10px;
         border: 1px solid rgba(255, 255, 255, 0.2);
         border-radius: 999px;
         background: var(--accent);
-        color: #FFFFFF;
+        color: var(--on-accent);
         font: inherit;
         font-size: 13.5px;
-        font-weight: 700;
+        font-weight: 600;
         cursor: pointer;
         box-shadow: var(--shadow);
       }
@@ -2604,9 +2629,9 @@
         pointer-events: auto;
         display: flex;
         flex-direction: column;
-        border: 1px solid var(--border);
-        border-radius: 16px;
-        background: var(--bg);
+        border: 6px solid var(--subtle);
+        border-radius: 23px;
+        background: var(--surface);
         color: var(--ink);
         box-shadow: var(--shadow);
         overflow: hidden;
@@ -2617,8 +2642,10 @@
         min-height: 0 !important;
         width: auto !important;
         min-width: 220px;
-        max-width: 360px;
+        max-width: min(360px, calc(100vw - 16px));
         border-radius: 999px;
+
+        border-width: 3px;
       }
       .panel.is-collapsed .body,
       .panel.is-collapsed .rz {
@@ -2626,16 +2653,16 @@
       }
       .panel.is-collapsed .head {
         border-bottom: 0;
-        padding: 7px 12px;
+        padding: 7px 10px;
       }
 
       .head {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
-        padding: 10px 12px;
-        border-bottom: 1px solid var(--border);
+        gap: 6px;
+        padding: 13px 10px 12px;
+        border-bottom: 0;
         background: var(--surface);
         cursor: move;
         user-select: none;
@@ -2644,9 +2671,11 @@
       .brand {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
+        gap: 7px;
         font-weight: 700;
-        font-size: 14.5px;
+        font-size: 16px;
+
+        letter-spacing: -.055em;
       }
       .pill-count {
         font-size: 11.5px;
@@ -2659,29 +2688,29 @@
       .mark {
         display: grid;
         place-items: center;
-        width: 24px;
-        height: 24px;
-        border-radius: 7px;
-        background: var(--accent);
+        width: 27px;
+        height: 27px;
+        border-radius: 0;
+        background: transparent;
         color: #FFFFFF;
         font-size: 13px;
         flex-shrink: 0;
       }
       .head-btns {
         display: inline-flex;
-        gap: 5px;
+        gap: 2px;
         flex-shrink: 0;
       }
       .icon-btn {
-        width: 28px;
+        width: 26px;
         height: 28px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        background: var(--bg);
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
         color: var(--ink);
         font: inherit;
-        font-size: 13.5px;
-        font-weight: 700;
+        font-size: 13px;
+        font-weight: 500;
         cursor: pointer;
         display: inline-flex;
         align-items: center;
@@ -2705,66 +2734,82 @@
         flex: 1 1 auto;
         min-height: 0;
         overflow-y: auto;
-        padding: 12px 14px 16px;
+        padding: 6px 12px 16px;
         display: grid;
-        gap: 11px;
+        gap: 15px;
         align-content: start;
+
+        scrollbar-width: thin;
+
+        scrollbar-color: var(--border) transparent;
       }
 
       .controls-stack {
         display: grid;
         gap: 8px;
+
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
       .controls-row {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 8px;
+
+        grid-column: 1 / -1;
       }
       .btn {
-        padding: 9px 11px;
-        border-radius: 10px;
+        padding: 10px 12px;
+        border-radius: 11px;
         border: 1px solid var(--border);
         background: var(--surface);
         color: var(--ink);
         font: inherit;
-        font-size: 12.5px;
-        font-weight: 600;
+        font-size: 12px;
+        font-weight: 500;
         cursor: pointer;
         text-align: center;
         display: grid;
         gap: 2px;
         justify-items: center;
+
+        min-height: 36px;
+
+        transition: background-color 180ms cubic-bezier(.22,1,.36,1), transform 180ms cubic-bezier(.22,1,.36,1);
       }
       .btn-left {
         text-align: left;
         justify-items: start;
-        padding: 10px 12px;
+        padding: 13px 12px;
+
+        background: var(--bg);
+
+        border-color: transparent;
       }
       .btn-title {
-        font-size: 13px;
-        font-weight: 700;
-        line-height: 1.25;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.4;
       }
       .btn-sub {
-        font-size: 11px;
+        font-size: 10px;
         font-weight: 400;
-        opacity: 0.85;
-        line-height: 1.25;
+        opacity: .8;
+        line-height: 1.5;
       }
       .btn:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
       .btn:disabled { opacity: 0.55; cursor: not-allowed; }
       .btn-pri {
         border-color: var(--accent);
         background: var(--accent);
-        color: #FFFFFF;
+        color: var(--on-accent);
       }
-      .btn-pri:hover:not(:disabled) { background: var(--accent-hover); color: #FFFFFF; }
+      .btn-pri:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
       .btn-ok {
         border-color: var(--verified);
         background: var(--verified);
-        color: #FFFFFF;
+        color: var(--on-accent);
       }
-      .btn-ok:hover:not(:disabled) { background: #065F46; color: #FFFFFF; }
+      .btn-ok:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
       .btn-hint {
         border-color: var(--verified-border);
         background: var(--verified-bg);
@@ -2780,11 +2825,11 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
-        padding: 9px 11px;
-        border: 1px solid var(--border);
+        gap: 10px;
+        padding: 8px 0;
+        border: 0;
         border-radius: 10px;
-        background: var(--surface);
+        background: transparent;
         font-size: 12.5px;
       }
       .watch-label {
@@ -2796,7 +2841,7 @@
       }
       .watch-label input { width: 15px; height: 15px; margin-top: 2px; accent-color: var(--accent); flex-shrink: 0; }
       .watch-text { display: grid; gap: 1px; }
-      .watch-sub { font-size: 11px; color: var(--muted); }
+      .watch-sub { font-size: 10px; color: var(--muted); }
       .quota {
         font-size: 11.5px;
         color: var(--muted);
@@ -2808,6 +2853,12 @@
         align-items: center;
         gap: 6px;
         flex-shrink: 0;
+
+        flex-wrap: wrap;
+
+        max-width: 80px;
+
+        justify-content: flex-end;
       }
       .btn-mini-pause {
         padding: 3px 8px;
@@ -2902,7 +2953,7 @@
         border: 2px solid var(--border);
         border-top-color: var(--accent);
         border-radius: 50%;
-        animation: cdz-spin 0.75s linear infinite;
+        animation: cdz-spin 0.9s cubic-bezier(.4,0,.6,1) infinite;
         flex-shrink: 0;
       }
       @keyframes cdz-spin { to { transform: rotate(360deg); } }
@@ -2916,12 +2967,12 @@
       }
 
       .card {
-        padding: 12px;
-        border: 1px solid var(--border);
-        border-radius: 12px;
+        padding: 16px;
+        border: 5px solid var(--bg);
+        border-radius: 18px;
         background: var(--surface);
         display: grid;
-        gap: 10px;
+        gap: 13px;
       }
       .badges {
         display: flex;
@@ -2971,9 +3022,11 @@
 
       .q-text {
         margin: 0;
-        font-size: 13.5px;
-        font-weight: 600;
+        font-size: 14px;
+        font-weight: 500;
         overflow-wrap: anywhere;
+
+        line-height: 1.6;
       }
       .opts-lbl {
         font-size: 11px;
@@ -3011,21 +3064,21 @@
       }
 
       .ans-box {
-        padding: 10px 12px;
-        border-radius: 9px;
+        padding: 14px 15px;
+        border-radius: 11px;
         background: var(--accent-soft);
       }
       .ans-lbl {
-        font-size: 11px;
-        font-weight: 700;
+        font-size: 10px;
+        font-weight: 500;
         color: var(--accent);
-        text-transform: uppercase;
-        letter-spacing: 0.03em;
+        text-transform: none;
+        letter-spacing: 0;
       }
       .ans-val {
-        margin-top: 3px;
-        font-size: 14.5px;
-        font-weight: 700;
+        margin-top: 7px;
+        font-size: 20px;
+        font-weight: 600;
         overflow-wrap: anywhere;
       }
       .blank-list, .group-cards, .seq-list, .pair-list {
@@ -3122,19 +3175,21 @@
 
       .expl-wrap { display: grid; gap: 3px; }
       .expl-lbl {
-        font-size: 11px;
-        font-weight: 700;
+        font-size: 10px;
+        font-weight: 500;
         color: var(--muted);
-        text-transform: uppercase;
-        letter-spacing: 0.03em;
+        text-transform: none;
+        letter-spacing: 0;
       }
       .expl {
         margin: 0;
         padding-left: 10px;
-        border-left: 2px solid var(--accent);
-        font-size: 12.5px;
+        border-left: 2px solid var(--border);
+        font-size: 12px;
         color: var(--muted);
         overflow-wrap: anywhere;
+
+        line-height: 1.7;
       }
       .card-actions {
         display: flex;
@@ -3158,33 +3213,39 @@
 
       .session {
         display: grid;
-        gap: 6px;
-        padding-top: 8px;
+        gap: 10px;
+        padding-top: 15px;
         border-top: 1px solid var(--border);
       }
       .session-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 6px;
-        font-size: 12.5px;
-        font-weight: 700;
+        gap: 10px;
+        font-size: 13px;
+        font-weight: 500;
+
+        flex-wrap: wrap;
       }
       .session-head-btns {
         display: inline-flex;
         gap: 6px;
+
+        flex-wrap: wrap;
       }
       .session-item {
         display: grid;
         gap: 2px;
-        padding: 8px 10px;
+        padding: 12px;
         border: 1px solid var(--border);
-        border-radius: 9px;
-        background: var(--surface);
+        border-radius: 12px;
+        background: var(--bg);
         color: var(--ink);
         font: inherit;
         text-align: left;
         cursor: pointer;
+
+        border-color: transparent;
       }
       .session-item:hover { border-color: var(--accent); }
       .session-item.is-active { border-color: var(--accent); background: var(--accent-soft); }
@@ -3241,7 +3302,7 @@
         border-radius: 999px;
         border: 0;
         background: #FFFFFF;
-        color: #0F172A;
+        color: #193D35;
         font-size: 18px;
         font-weight: 700;
         cursor: pointer;
@@ -3264,7 +3325,7 @@
         gap: 10px;
         padding: 8px 14px;
         border-radius: 999px;
-        background: #0F172A;
+        background: #193D35;
         color: #FFFFFF;
         font-size: 13px;
         font-weight: 600;
@@ -3272,8 +3333,8 @@
       }
       .crop-box {
         position: fixed;
-        border: 2px solid #3B82F6;
-        background: rgba(59, 130, 246, 0.14);
+        border: 2px solid #D65330;
+        background: rgba(214,83,48,.09);
         box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.35);
         pointer-events: none;
       }
@@ -3293,8 +3354,10 @@
         gap: 8px;
       }
       .settings-title {
-        font-size: 14px;
-        font-weight: 700;
+        font-size: 20px;
+        font-weight: 500;
+
+        letter-spacing: -.045em;
       }
       .mode-grid {
         display: grid;
@@ -3304,14 +3367,16 @@
       .mode-card {
         display: grid;
         gap: 4px;
-        padding: 10px 11px;
+        padding: 15px 12px;
         border: 1.5px solid var(--border);
-        border-radius: 11px;
+        border-radius: 13px;
         background: var(--surface);
         color: var(--ink);
         font: inherit;
         text-align: left;
         cursor: pointer;
+
+        border-width: 1px;
       }
       .mode-card strong { font-size: 13px; }
       .mode-card span { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
@@ -3321,13 +3386,13 @@
       }
       .mode-card.is-on strong { color: var(--accent); }
       .note-box {
-        padding: 8px 10px;
-        border: 1px solid var(--border);
+        padding: 12px;
+        border: 0;
         border-radius: 9px;
         background: var(--subtle);
         color: var(--muted);
-        font-size: 11.5px;
-        line-height: 1.4;
+        font-size: 11px;
+        line-height: 1.65;
       }
       .toggle-list {
         display: grid;
@@ -3337,12 +3402,14 @@
         display: flex;
         align-items: center;
         gap: 9px;
-        padding: 8px 10px;
+        padding: 12px;
         border: 1px solid var(--border);
         border-radius: 10px;
         background: var(--surface);
-        font-size: 12.5px;
+        font-size: 12px;
         cursor: pointer;
+
+        line-height: 1.6;
       }
       .toggle-row input {
         width: 15px;
@@ -3353,9 +3420,9 @@
       .tg-card {
         display: grid;
         gap: 8px;
-        padding: 10px 12px;
-        border: 1px solid var(--border);
-        border-radius: 12px;
+        padding: 15px;
+        border: 5px solid var(--bg);
+        border-radius: 17px;
         background: var(--surface);
       }
       .tg-status {
@@ -3446,17 +3513,34 @@
         flex-shrink: 0;
       }
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
+
+      button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+      .panel-intro { padding: 5px 1px 5px; }
+      .panel-intro p { margin: 0 0 5px; color: var(--signal); font-size: 10px; }
+      .panel-intro h2 { margin: 0; font-size: 23px; font-weight: 500; line-height: 1.3; letter-spacing: -.05em; }
+      .panel.is-collapsed .brand { font-size: 14px; gap: 5px; }
+      .panel.is-collapsed .mark { width: 22px; height: 22px; }
+      .panel.is-collapsed .pill-count { font-size: 10px; padding: 2px 5px; }
+      .mark img { width: 100%; height: 100%; }
+      .fab img { width: 25px; height: 25px; }
+      #btn-screen { grid-column: 1 / -1; position: relative; padding: 16px 56px 16px 16px; border-radius: 15px; background: var(--accent); color: var(--on-accent); min-height: 80px; }
+      #btn-screen .btn-title { font-size: 14px; }
+      #btn-screen .button-arrow { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #ffffff20; font-size: 19px; font-weight: 400; }
+      #btn-screen:hover { background: var(--accent-hover); }
+      .btn:active:not(:disabled) { transform: scale(.985); }
+      .root[data-theme="dark"] { color-scheme: dark; }
+      .root[data-theme="light"] { color-scheme: light; }
     </style>
 
     <div class="root" id="root">
       <div class="page-hints" id="page-hints"></div>
 
       <button class="fab" id="fab" type="button" title="Открыть РешуЦДЗ (Alt+S)">
-        <span>✓</span>
+        <img src="${chrome.runtime.getURL('assets/mark.svg')}" alt="" />
         <span>РешуЦДЗ</span>
       </button>
 
-      <aside class="panel" id="panel" hidden>
+      <aside class="panel" id="panel" aria-label="Помощник РешуЦДЗ" hidden>
         <div class="rz rz-l" data-rz="l"></div>
         <div class="rz rz-r" data-rz="r"></div>
         <div class="rz rz-b" data-rz="b"></div>
@@ -3465,33 +3549,34 @@
 
         <div class="head" id="panel-head" title="Перетащите окно в удобное место">
           <span class="brand">
-            <span class="mark">✓</span>
+            <span class="mark"><img src="${chrome.runtime.getURL('assets/mark.svg')}" alt="" /></span>
             <span>РешуЦДЗ</span>
             <span class="pill-count" id="collapse-count" hidden>0</span>
           </span>
           <div class="head-btns">
-            <button class="icon-btn" id="pause-btn" type="button" title="Остановить агента ненадолго (пауза 5 мин)">⏸</button>
-            <button class="icon-btn" id="settings-btn" type="button" title="Настройки режимов и Telegram">⚙</button>
-            <button class="icon-btn" id="collapse-btn" type="button" title="Сжать в компактную полосу">−</button>
-            <button class="icon-btn" id="theme-btn" type="button" title="Сменить тему">◐</button>
-            <button class="icon-btn" id="close-btn" type="button" title="Скрыть">✕</button>
+            <button class="icon-btn" id="pause-btn" type="button" aria-label="Приостановить помощника" title="Остановить агента ненадолго (пауза 5 мин)">⏸</button>
+            <button class="icon-btn" id="settings-btn" type="button" aria-label="Настройки помощника" title="Настройки режимов и Telegram">⚙</button>
+            <button class="icon-btn" id="collapse-btn" type="button" aria-label="Свернуть или развернуть панель" title="Сжать в компактную полосу">−</button>
+            <button class="icon-btn" id="theme-btn" type="button" aria-label="Сменить тему" title="Сменить тему">◐</button>
+            <button class="icon-btn" id="close-btn" type="button" aria-label="Скрыть панель" title="Скрыть">✕</button>
           </div>
         </div>
 
         <div class="body" id="panel-body">
           <div class="main-view" id="main-view">
+            <div class="panel-intro"><p>Помощник в браузере</p><h2>Что разберём?</h2></div>
             <div class="controls-stack">
               <button class="btn btn-pri btn-left" id="btn-screen" type="button">
                 <span class="btn-title">Разобрать это задание</span>
-                <span class="btn-sub">Пролистает задачу целиком, посмотрит списки и даст ответ</span>
-              </button>
+                <span class="btn-sub">Решение и объяснение рядом</span>
+              <span class="button-arrow" aria-hidden="true">↗</span></button>
 
               <button class="btn btn-left" id="btn-scroll" type="button">
-                <span class="btn-title" id="btn-scroll-title">Разобрать все задания по очереди</span>
-                <span class="btn-sub" id="btn-scroll-sub">Пройдёт по заданиям и сохранит ответы для каждого номера</span>
+                <span class="btn-title" id="btn-scroll-title">Все задания</span>
+                <span class="btn-sub" id="btn-scroll-sub">Собрать ответы в список</span>
               </button>
 
-              <button class="btn btn-left" id="btn-autopilot" type="button"><span class="btn-title">Заполнить и пройти тест</span><span class="btn-sub">Перепроверка, ввод ответов и переходы · Esc — остановить</span></button>
+              <button class="btn btn-left" id="btn-autopilot" type="button"><span class="btn-title">Пройти тест</span><span class="btn-sub">Автозаполнение · Esc — стоп</span></button>
               <div class="controls-row">
                 <button class="btn" id="btn-area" type="button">
                   <span class="btn-title">Обвести мышью</span>
@@ -3941,11 +4026,11 @@
       scrollTitle.textContent =
         remaining > 0 && remaining < tabs.length
           ? `Дорешать оставшиеся (${remaining} из ${tabs.length})`
-          : `Разобрать все задания по очереди (${tabs.length} шт.)`;
+          : `Все задания (${tabs.length} шт.)`;
     } else {
-      scrollTitle.textContent = 'Разобрать все задания по очереди';
+      scrollTitle.textContent = 'Все задания';
     }
-    scrollSub.textContent = 'Пройдёт по заданиям и сохранит ответы для каждого номера';
+    scrollSub.textContent = 'Собрать ответы в список';
     renderTaskBar();
   }
 
