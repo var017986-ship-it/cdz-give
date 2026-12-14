@@ -319,11 +319,12 @@
       parts.length <= Math.max(totalFields + 2, 12) &&
       !parts.some((p) => /(→|->|\s—\s|\s–\s)/.test(p))
     ) {
+      const allNumbered = parts.every((val, idx) => new RegExp(`^${idx + 1}\\s*[.):-]\\s+`).test(val));
       return parts.map((val, idx) => ({
         kind: dropdownCount > 0 ? 'dropdown' : 'input',
         num: idx + 1,
         label: dropdownCount > 0 ? `Пропуск ${idx + 1}` : `Поле ${idx + 1}`,
-        value: val,
+        value: allNumbered ? val.replace(/^\d+\s*[.):-]\s+/, '').trim() : val,
       }));
     }
     return [];
@@ -875,7 +876,8 @@
       !(stripRoot && (el.contains(stripRoot) || stripRoot.contains(el))) &&
       !tabs.some(tab => el.contains(tab.el)) && isVisible(el);
     const editable = 'input:not([type]),input[type="text"],input[type="number"],textarea,select,math-field,[contenteditable="true"],[role="textbox"],[role="combobox"]';
-    const hasField = el => [...el.querySelectorAll(editable)].some(isVisible);
+    const dropdownsIn = el => listDropdownTriggersLight(el).filter(item => !item.el.closest(excluded + ', footer'));
+    const hasField = el => [...el.querySelectorAll(editable)].some(isVisible) || dropdownsIn(el).length > 0;
     const choices = el => collectChoiceElements(el, new Map());
     let scope = action?.parentElement;
     // Locate the nearest shared wrapper of the fields and their action.
@@ -891,8 +893,10 @@
       if (group.length >= 2) {
         scope = findCommonAncestor(group.flatMap(item => [item.el, item.control]), 32);
       } else if (action || tabs.length) {
-        const fields = [...document.body.querySelectorAll(editable)]
+        const dds = dropdownsIn(document.body).map(item => item.el);
+        const inputs = [...document.body.querySelectorAll(editable)]
           .filter(el => isVisible(el) && !el.closest(excluded + ', footer'));
+        const fields = [...new Set([...dds, ...inputs])];
         if (fields.length) scope = fields.length === 1 ? fields[0].parentElement : findCommonAncestor(fields, 32);
       }
       if (!allowed(scope) || (!action && !tabs.length && !/задание\s*№?\s*\d|выберите|отметьте/i.test(scope.innerText))) return null;
@@ -900,6 +904,7 @@
     // A picture or question often sits one level above the list of answers.
     // Stop before crossing into another form, navigation or progress bar.
     const initialCount = countTaskControls(scope);
+    const initialDropdowns = dropdownsIn(scope).length;
     const hasMediaOrHeading = (el, inChoice) =>
       [...el.querySelectorAll('h1,h2,h3,[role="heading"],canvas')].some(node => isVisible(node) && !inChoice(node)) ||
       [...el.querySelectorAll('img,svg')].some(img => isVisible(img) && !inChoice(img) && img.getBoundingClientRect().width >= 100);
@@ -917,6 +922,7 @@
       allowed(parent) &&
       !parent.querySelector('footer, [role="contentinfo"]') &&
       countTaskControls(parent) === initialCount &&
+      dropdownsIn(parent).length === initialDropdowns &&
       globalThis.CdzAutopilot.answerButtons(parent, isVisible).length <= 1 &&
       !/\d+\s*\/\s*\d+\s*отвечено|завершить\s+досрочно/i.test(parent.innerText);
     for (let step = 0; step < 6; step++) {
@@ -1452,11 +1458,31 @@
   }
 
   function findCustomDropdownTriggers(taskRoot) {
-    const raw = Array.from(
+    const rawSet = new Set(
       taskRoot.querySelectorAll(
         'button, [role="combobox"], [role="button"], [aria-haspopup], [aria-expanded], [tabindex], [class*="select" i], [class*="dropdown" i], [class*="combobox" i]',
       ),
     );
+    // Also detect anonymous <div>/<span> dropdown triggers (e.g. "Ответ не указан...")
+    // that use hashed CSS classes without explicit ARIA roles or tabindex.
+    for (const el of taskRoot.querySelectorAll('div, span')) {
+      if (rawSet.has(el) || !isVisible(el)) continue;
+      if (el.closest('#cdz-helper-root, header, nav, footer, select, [role="listbox"], [role="menu"], [role="dialog"]')) continue;
+      const text = normSpace(el.innerText || el.textContent || '');
+      if (!text || text.length > 65 || !DROPDOWN_PLACEHOLDER_RE.test(text)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 48 || r.width > 540 || r.height < 20 || r.height > 92) continue;
+      let target = el;
+      let cur = el.parentElement;
+      for (let d = 0; d < 2 && cur && cur !== taskRoot; d++, cur = cur.parentElement) {
+        if (!isVisible(cur) || normSpace(cur.innerText || cur.textContent || '') !== text) break;
+        const cr = cur.getBoundingClientRect();
+        if (cr.width < 48 || cr.width > 540 || cr.height < 20 || cr.height > 92) break;
+        if (cur.querySelector('svg') || getComputedStyle(cur).cursor === 'pointer') target = cur;
+      }
+      rawSet.add(target);
+    }
+    const raw = Array.from(rawSet);
 
     const eligible = [];
     const primarySet = new Set();
@@ -2363,7 +2389,7 @@
   }
 
   const TAB_EXCLUDED_ANCESTOR =
-    'footer, label, [role="radiogroup"], [role="listbox"], [role="menu"], table, .katex, [class*="option" i], [class*="answer" i], [class*="choice" i], [class*="variant" i], [class*="radio" i], [class*="checkbox" i]';
+    'footer, label, [role="radiogroup"], [role="listbox"], [role="menu"], table, .katex, [class*="option" i], [class*="answer" i]:not([class*="answered" i]), [class*="choice" i], [class*="variant" i], [class*="radio" i], [class*="checkbox" i]';
 
   function resolveTabTarget(el, digitStr) {
     let bestInteractive = null;
@@ -2422,7 +2448,7 @@
     if (!anc) return null;
     if (anc.matches('[role="radiogroup"], [role="listbox"], [role="menu"]')) return null;
     const ancCls = typeof anc.className === 'string' ? anc.className : '';
-    if (/(option|options|answer|answers|choice|choices|variant|variants|radio|checkbox)/i.test(ancCls)) {
+    if (/(option|options|choice|choices|variant|variants|radio|checkbox)/i.test(ancCls) || (/(answer|answers)/i.test(ancCls) && !/answered/i.test(ancCls))) {
       return null;
     }
 
@@ -6705,10 +6731,54 @@
     } finally { pointer.style.transition = ''; }
   }
 
+  function findDropdownOptionElements(triggerEl, snap) {
+    const popup = findOpenedPopup(triggerEl, snap.preOptions, snap.prePopups);
+    const out = [];
+    const seen = new Set();
+    const add = (el) => {
+      if (!el || seen.has(el) || !isVisible(el) || el.closest('#cdz-helper-root')) return;
+      if (triggerEl && (el === triggerEl || triggerEl.contains(el))) return;
+      const text = normSpace(el.innerText || el.textContent || '').replace(/^[○●◉◯•·✓✔]\s*/, '').trim();
+      if (!text || text.length > 180 || DROPDOWN_PLACEHOLDER_RE.test(text) || FORBIDDEN_CLICK_RE.test(text)) return;
+      seen.add(el);
+      out.push({ el, text });
+    };
+    for (const node of document.querySelectorAll(OPTION_ITEM_SELECTOR)) {
+      if (node.closest('#cdz-helper-root') || (triggerEl && triggerEl.contains(node))) continue;
+      if (!isVisible(node) || snap.preOptions.has(node)) continue;
+      const row = node.closest('label, [role="radio"], [role="option"], [role="menuitemradio"], [role="menuitem"], li, button') || node;
+      add(row);
+    }
+    if (out.length > 0) return { popup, items: out };
+    if (!popup) return { popup: null, items: [] };
+    const rawItems = Array.from(
+      popup.querySelectorAll(
+        '[role="option"], [role="menuitem"], [role="menuitemradio"], [role="radio"], label, li, button, [class*="option" i], [class*="item" i]',
+      ),
+    ).filter((el) => isVisible(el));
+    const leafItems = rawItems.filter(
+      (outer) => !rawItems.some((inner) => inner !== outer && outer.contains(inner)),
+    );
+    for (const item of leafItems) add(item);
+    if (out.length === 0) {
+      const divs = Array.from(popup.querySelectorAll('div, span')).filter((el) => {
+        if (!isVisible(el)) return false;
+        const r = el.getBoundingClientRect();
+        return r.height >= 20 && r.height <= 96 && r.width >= 40;
+      });
+      const leafDivs = divs.filter((outer) => !divs.some((inner) => inner !== outer && outer.contains(inner)));
+      for (const item of leafDivs) add(item);
+    }
+    return { popup, items: out };
+  }
+
   const autopilot = globalThis.CdzAutopilot.create({
     visible: isVisible, scan: scanCurrentDomLight, parseBlanks: parseBlankPairs,
     point: pointAt, drag: dragConnection, parseMatching: parseMatchingAnswer,
     pageText: collectExternalPageText,
+    dropdownSnapshot: (el) => ({ preOptions: snapshotVisibleOptionNodes(el), prePopups: snapshotVisiblePopupMap(el) }),
+    dropdownOptions: findDropdownOptionElements,
+    closeDropdown: (el, popup, snap) => closePopupSafely(el, popup, snap?.preOptions),
     busy: () => state.busy || state.scrollRunning,
     stopped: () => state.stopFlag || isAgentPaused(),
     stop: () => { state.stopFlag = true; state.solveGen++; pointer.hidden = true; },

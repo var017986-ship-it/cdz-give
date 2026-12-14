@@ -211,7 +211,7 @@
       native.blur();
       return native;
     }
-    async function selectValue(el, value) {
+    async function selectValue(el, value, index = -1) {
       if (el.matches('select')) {
         const option = exact([...el.options], value, (item) => item.text);
         if (disabled(option)) throw new Error('Вариант списка недоступен.');
@@ -223,17 +223,52 @@
         if (el.value !== option.value) throw new Error('Список не принял выбранный ответ.');
         return;
       }
+      const wanted = normalize(value);
+      const currentText = normalize(el.innerText || el.textContent);
+      if (currentText === wanted) return;
+      const snap = bridge.dropdownSnapshot?.(el);
       await click(el, 'Открываю список');
+      let opened = { popup: null, items: [] };
+      let retriedMouse = false;
+      const started = Date.now();
       const option = await until(() => {
-        const popup = document.getElementById(el.getAttribute('aria-controls')) || document;
-        const items = [...popup.querySelectorAll('[role="option"], [role="menuitemradio"], [role="listbox"] label, [role="listbox"] li')].filter(visible);
-        return items.length && exact(items, value, (item) => item.innerText);
-      });
-      if (!option) throw new Error('Не удалось открыть список вариантов.');
+        if (bridge.dropdownOptions && snap) {
+          opened = bridge.dropdownOptions(el, snap);
+        } else {
+          const popup = document.getElementById(el.getAttribute('aria-controls')) || document;
+          const items = [...popup.querySelectorAll('[role="option"], [role="menuitemradio"], [role="listbox"] label, [role="listbox"] li')]
+            .filter(visible)
+            .map(item => ({ el: item, text: item.innerText }));
+          opened = { popup: items.length ? popup : null, items };
+        }
+        if (!opened.items.length) {
+          if (!retriedMouse && Date.now() - started >= 260 && el.isConnected) {
+            retriedMouse = true;
+            el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+            el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+            el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+            el.click();
+          }
+          return false;
+        }
+        const matches = opened.items.filter(item => normalize(item.text) === wanted);
+        if (matches.length > 1) throw new Error(`Неоднозначный элемент для ответа «${String(value).slice(0, 60)}». Заполните его вручную.`);
+        return matches[0]?.el || false;
+      }, 2000);
+      if (!option) {
+        if (opened.popup || opened.items.length) await bridge.closeDropdown?.(el, opened.popup, snap);
+        throw new Error(opened.items.length
+          ? `Вариант «${String(value).slice(0, 60)}» не найден в открытом списке.`
+          : 'Не удалось открыть список вариантов.');
+      }
       await click(option, 'Выбираю значение списка');
-      await wait(180); check();
-      const text = normalize(el.innerText || el.textContent);
-      if (text !== normalize(value) && !text.includes(normalize(value))) throw new Error('Не удалось подтвердить значение списка.');
+      const confirmed = await until(() => {
+        const target = el.isConnected ? el : (index >= 0 ? bridge.scan().dropdownEls[index]?.el : null);
+        if (!target) return false;
+        const text = normalize(target.innerText || target.textContent);
+        return text === wanted || text.includes(wanted);
+      }, 1800);
+      if (!confirmed) throw new Error('Не удалось подтвердить значение списка.');
     }
     async function apply(answer) {
       const scan = bridge.scan();
@@ -258,16 +293,24 @@
         used.add(pair.kind + pair.num);
       }
       for (const pair of pairs) {
-        check(); const fresh = bridge.scan();
-        const el = (pair.kind === 'input' ? fresh.inputEls : fresh.dropdownEls)[pair.num - 1]?.el;
+        check();
+        const initialList = pair.kind === 'input' ? inputs : dropdowns;
+        const initialEl = initialList[pair.num - 1]?.el;
+        let el = initialEl?.isConnected ? initialEl : null;
+        if (!el) {
+          const fresh = bridge.scan();
+          const freshList = pair.kind === 'input' ? fresh.inputEls : fresh.dropdownEls;
+          if (freshList.length === initialList.length) el = freshList[pair.num - 1]?.el;
+        }
         if (!el) throw new Error('Поля задания изменились во время заполнения.');
         if (pair.kind === 'input') {
           await point(el, 'Заполняю поле ' + pair.num);
           check();
           inputValue(el, pair.value); await wait(100);
-          const current = bridge.scan().inputEls[pair.num - 1];
-          if (normalize(current?.value) !== normalize(pair.value)) throw new Error('Страница не приняла введённое значение.');
-        } else await selectValue(el, pair.value);
+          const current = el.isConnected ? el : bridge.scan().inputEls[pair.num - 1]?.el;
+          const actual = current?.matches?.('input,textarea,math-field') ? current.value : (current?.textContent ?? bridge.scan().inputEls[pair.num - 1]?.value);
+          if (normalize(actual) !== normalize(pair.value)) throw new Error('Страница не приняла введённое значение.');
+        } else await selectValue(el, pair.value, pair.num - 1);
       }
     }
     async function run() {

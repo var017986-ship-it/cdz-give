@@ -271,3 +271,82 @@ test('detached response bar works for a single text input question', async t => 
   assert.equal(input.value, '4');
   assert.equal(saved, 1);
 });
+
+test('div-based custom dropdowns with answered tabs resume from question 3 and fill portal popups', async t => {
+  const layout = '<div class="layout"><header>МЭШ</header><nav>' +
+    '<button class="styles_answered__1">1</button><button class="styles_answered__2">2</button>' +
+    '<button aria-selected="true">3</button><button>4</button></nav>' +
+    '<div class="paper"></div>' +
+    '<div class="bar"><button>Завершить досрочно</button><span>2 / 4 отвечено</span></div></div>';
+  let step = 3;
+  const filled = [];
+  const p = await panel(t, layout, () => step === 3
+    ? { ...answer, id: 303, options: [], answer_indexes: [], answer: 'Пропуск 1: адреналин; Пропуск 2: кальция; Пропуск 3: калия' }
+    : { ...answer, id: 304, options: ['Да', 'Нет'], answer_indexes: [0], answer: 'Да' },
+    { raw: true });
+  const paper = p.doc.querySelector('.paper');
+  const statusSpan = p.doc.querySelector('.bar span');
+  const dropdownChoices = [['адреналин', 'инсулин'], ['кальция', 'натрия'], ['калия', 'железа']];
+  let portal = null;
+  const closePortal = () => { portal?.remove(); portal = null; };
+  p.doc.addEventListener('keydown', e => { if (e.key === 'Escape') closePortal(); });
+  function renderQ3() {
+    paper.innerHTML = '<div><img alt="Сердце" width="320" height="200"></div>' +
+      '<div>Прочитайте текст "Регуляция деятельности сердца" и вставьте пропущенные слова.</div>' +
+      '<div>Гормон <div class="dd0">Ответ не указан...</div>, ионы <div class="dd1">Ответ не указан...</div> и <div class="dd2">Ответ не указан...</div>.</div>' +
+      '<div><button disabled><span>Ответить</span></button></div>';
+    const save = paper.querySelector('button');
+    const triggers = [0, 1, 2].map(i => paper.querySelector('.dd' + i));
+    triggers.forEach((tr, idx) => {
+      tr.onclick = () => {
+        closePortal();
+        portal = p.doc.createElement('div');
+        portal.className = 'popover-portal';
+        portal.innerHTML = '<ul>' + dropdownChoices[idx].map(opt => '<li>' + opt + '</li>').join('') + '</ul>';
+        portal.onclick = e => {
+          const li = e.target.closest('li');
+          if (!li) return;
+          tr.textContent = li.textContent;
+          tr.className = 'filled-dd-' + idx;
+          closePortal();
+          if (triggers.every(t => !/Ответ не указан/.test(t.textContent))) save.disabled = false;
+        };
+        p.doc.body.append(portal);
+      };
+    });
+    save.onclick = () => {
+      filled.push(triggers.map(t => t.textContent));
+      save.disabled = true;
+      statusSpan.textContent = '3 / 4 отвечено';
+    };
+  }
+  function renderQ4() {
+    closePortal();
+    paper.innerHTML = '<div>Задание 4. Выберите верный вариант.</div>' +
+      '<div><input hidden type="radio" name="q4" id="y"><label for="y">Да</label>' +
+      '<input hidden type="radio" name="q4" id="n"><label for="n">Нет</label></div>' +
+      '<div><button disabled><span>Ответить</span></button></div>';
+    const save = paper.querySelector('button');
+    paper.onchange = () => { save.disabled = false; };
+    save.onclick = () => {
+      filled.push(['Да']);
+      save.disabled = true;
+      statusSpan.textContent = '4 / 4 отвечено';
+    };
+  }
+  renderQ3();
+  p.doc.querySelector('nav').onclick = e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    step = Number(btn.textContent);
+    for (const tab of p.doc.querySelectorAll('nav button')) tab.setAttribute('aria-selected', String(tab === btn));
+    if (step === 3) renderQ3();
+    else if (step === 4) renderQ4();
+  };
+  assert.equal(await p.run(), '');
+  assert.deepEqual(filled, [['адреналин', 'кальция', 'калия'], ['Да']]);
+  assert.equal(statusSpan.textContent, '4 / 4 отвечено');
+  const q3Solve = p.calls.find(m => m.type === 'API_SOLVE').payload.text;
+  assert.match(q3Solve, /адреналин \| инсулин/);
+  assert.match(q3Solve, /калия \| железа/);
+});

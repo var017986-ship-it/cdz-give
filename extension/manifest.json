@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "РешуЦДЗ — разбор заданий",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "minimum_chrome_version": "102",
   "description": "Разбор заданий со своим API-ключом, личная база, подсказки, автозаполнение и прохождение поддерживаемых тестов.",
   "options_page": "options.html",
