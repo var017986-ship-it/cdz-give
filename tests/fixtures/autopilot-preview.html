@@ -9,7 +9,9 @@ nav { position: fixed; top: 90px; left: 8px; display: grid; gap: 5px; }
 button, label { display: block; font: inherit; border: 1px solid #b5cdc6; padding: 14px; border-radius: 12px; background: white; margin: 4px; cursor: pointer; }
 button:disabled { opacity: .5; }
 [aria-selected="true"], input:checked + label { background:#193D35; color:white; }
-main { margin: 70px 0 90px 70px; padding:16px; max-width: 640px; min-height:380px; }
+#paper { margin: 70px 0 130px 70px; padding:16px; max-width: 640px; min-height:380px; }
+#paper input[type=text] { padding:12px; font:inherit; }
+footer { position:fixed; bottom:0; left:0; display:flex; gap:18px; align-items:center; background:#e5efeb; padding:8px; }
 h1 { font-size: 24px; }
 #outcome { position:fixed; left:0; top:0; right:0; padding:12px; background:#e5efeb; }
 #cards { display:grid; grid-template-columns: 1fr 1fr; gap:90px; }
@@ -18,26 +20,43 @@ h1 { font-size: 24px; }
 svg { position:absolute; inset:0; overflow:visible; pointer-events:none; }
 </style></head>
 <body>
-<nav><button aria-selected="true">1</button><button>2</button></nav>
-<main><h1>Задание 1. Какое слово обозначает действие?</h1>
+<nav><button aria-selected="true">1</button><button>2</button><button>3</button><button>4</button></nav>
+<div id="paper">
+<div><h1>Задание 1. Выберите два глагола.</h1></div>
+<div><div>
+<input type="checkbox" id="c1" hidden><label for="c1">Река</label>
+<input type="checkbox" id="c2" hidden><label for="c2">Читать</label>
+<input type="checkbox" id="c3" hidden><label for="c3">Писать</label>
+<input type="checkbox" id="c4" hidden><label for="c4">Море</label>
+<input type="checkbox" id="c5" hidden><label for="c5">Перо</label>
+</div><div><button disabled><span>Ответить</span></button></div></div></div>
+<footer><button>Завершить досрочно</button><span>0 / 4 отвечено</span></footer>
+<div id="outcome" role="status">Локальная проверка · Откройте РешуЦДЗ и запустите автопрохождение</div>
+<template id="page1">
+<h1>Задание 2. Какое слово обозначает действие?</h1>
 <input type="radio" name="w" id="a" hidden><label for="a">Море</label>
 <p style="height:100vh">Нужный вариант ниже, за краем экрана.</p>
 <input type="radio" name="w" id="b" hidden><label for="b">Бежать</label>
-<button disabled>Ответить</button></main>
-<div id="outcome" role="status">Локальная проверка · Откройте РешуЦДЗ и запустите автопрохождение</div>
-<template id="second">
-<h1>Задание 2. Распределите слова на группы.</h1>
+<button disabled>Ответить</button></template>
+<template id="page2"><h1>Задание 3. Укажите число букв в слове «река».</h1>
+<input type="text" aria-label="Ответ"><button disabled>Ответить</button></template>
+<template id="page3">
+<h1>Задание 4. Распределите слова на группы.</h1>
 <div id="cards"><div><div class="row">Предмет<i class="dot"></i></div><div class="row">Действие<i class="dot"></i></div></div>
 <div><div class="row"><i class="dot"></i>Река</div><div class="row"><i class="dot"></i>Бежать</div>
 <div class="row"><i class="dot"></i>Море</div></div></div>
 <svg width="20" height="20"></svg>
-<button disabled>Ответить</button><button>Сдать работу</button>
+<button disabled>Ответить</button>
 </template>
 <script src="/__preview/mock.js"></script>
 <script>
-const main = document.querySelector('main'), result = document.getElementById('outcome');
+const main = document.querySelector('#paper'), result = document.getElementById('outcome');
+const finish = document.querySelector('footer button');
+finish.onclick = () => { result.textContent = 'Ошибка финальной сдачи'; };
 const answers = [
+  { id: 500, answer: 'Читать; Писать', options: ['Река','Читать','Писать','Море','Перо'], answer_indexes: [1,2] },
   { id: 501, answer: 'Бежать', options: ['Море','Бежать'], answer_indexes: [1] },
+  { id: 503, answer: '4', options: [], answer_indexes: [] },
   { id: 502, answer: 'Река → Предмет; Бежать → Действие; Море → Предмет', options: [], answer_indexes: [] }
 ];
 let step = 0, saved = 0, drags = 0, scrolled = false, pointer = false;
@@ -52,9 +71,16 @@ chrome.runtime.sendMessage = (msg, callback) => {
   return fallback(msg, callback);
 };
 function show() {
-  result.textContent = 'Сохранено ' + saved + '/2 · линий ' + drags + '/3 · прокрутка ' + (scrolled ? '✓' : '–') + ' · указатель ' + (pointer ? '✓' : '–');
+  document.querySelector('footer span').textContent = saved + ' / 4 отвечено';
+  result.textContent = 'Сохранено ' + saved + '/4 · линий ' + drags + '/3 · прокрутка ' + (scrolled ? '✓' : '–') + ' · указатель ' + (pointer ? '✓' : '–');
+  if (saved === 4) finish.textContent = 'Сдать работу';
 }
 main.onchange = event => {
+  if (step === 0) {
+    main.querySelector('button').disabled = [...main.querySelectorAll(':checked')].map(el=>el.id).join(',') !== 'c2,c3';
+    return;
+  }
+  if (step === 2) { main.querySelector('button').disabled = event.target.value !== '4'; return; }
   if (event.target.id !== 'b') return;
   scrolled = scrollY > 50;
   pointer = !document.querySelector('#cdz-helper-root').shadowRoot.querySelector('#auto-pointer').hidden;
@@ -62,18 +88,20 @@ main.onchange = event => {
   setTimeout(() => main.querySelector('button').disabled = false, 350);
 };
 main.onclick = e => {
-  if (e.target.innerText === 'Сдать работу') { result.textContent = 'Ошибка финальной сдачи'; return; }
-  if (e.target.innerText !== 'Ответить') return;
-  e.target.disabled = true;
-  saved++;
-  show();
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  if (btn.innerText === 'Сдать работу') { result.textContent = 'Ошибка финальной сдачи'; return; }
+  if (btn.innerText !== 'Ответить') return;
+  btn.disabled = true;
+  setTimeout(() => { saved++; show(); }, 650);
 };
 document.querySelector('nav').onclick = e => {
-  if (step || saved !== 1 || e.target.innerText !== '2') return;
-  step = 1;
-  document.querySelector('nav button').setAttribute('aria-selected', 'false');
+  if (saved !== step + 1 || Number(e.target.innerText) !== step + 2) return;
+  step++;
+  document.querySelector('nav [aria-selected="true"]').setAttribute('aria-selected', 'false');
   e.target.setAttribute('aria-selected','true');
-  main.replaceChildren(document.getElementById('second').content.cloneNode(true));
+  main.replaceChildren(document.getElementById('page' + step).content.cloneNode(true));
+  if (step !== 3) return;
   const dots = [...main.querySelectorAll('.dot')];
   let start;
   main.onpointerdown = e => { start = e.target; };
@@ -96,7 +124,7 @@ document.querySelector('nav').onclick = e => {
   };
 };
 </script>
-<script src="/autopilot.js?v=1.4.3"></script>
-<script src="/matching.js?v=1.4.3"></script>
-<script src="/content.js?v=1.4.3"></script>
+<script src="/autopilot.js?v=1.4.4"></script>
+<script src="/matching.js?v=1.4.4"></script>
+<script src="/content.js?v=1.4.4"></script>
 </body></html>

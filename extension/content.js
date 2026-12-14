@@ -862,6 +862,77 @@
     ).length;
   }
 
+  // Some quiz pages render the entire question as anonymous divs. Start at the
+  // answer action (including a disabled one), never at the page-wide app shell.
+  function findAnswerArea({ stripRoot, tabs }) {
+    const excluded = '#cdz-helper-root, header, nav, aside, [hidden], [inert], [aria-hidden="true"], [role="menu"], [role="dialog"]';
+    const actions = globalThis.CdzAutopilot.answerButtons(document, isVisible)
+      .filter(el => !el.closest(excluded));
+    if (actions.length > 1) return null;
+    const action = actions[0];
+    const allowed = el => el && el !== document.body && el !== document.documentElement &&
+      !el.closest(excluded) && !el.querySelector('header, nav, aside, input[type="password"], [role="navigation"]') &&
+      !(stripRoot && (el.contains(stripRoot) || stripRoot.contains(el))) &&
+      !tabs.some(tab => el.contains(tab.el)) && isVisible(el);
+    const editable = 'input:not([type]),input[type="text"],input[type="number"],textarea,select,math-field,[contenteditable="true"],[role="textbox"],[role="combobox"]';
+    const hasField = el => [...el.querySelectorAll(editable)].some(isVisible);
+    const choices = el => collectChoiceElements(el, new Map());
+    let scope = action?.parentElement;
+    // Locate the nearest shared wrapper of the fields and their action.
+    while (allowed(scope)) {
+      if (choices(scope).length || hasField(scope) ||
+          (MATCHING_QUESTION_RE.test(normSpace(scope.innerText).slice(0, 700)) && globalThis.CdzMatching.scan(scope, isVisible))) break;
+      scope = scope.parentElement;
+    }
+    if (!allowed(scope)) {
+      // Some layouts put the action in a separate bar. Require one bounded
+      // group and independent evidence of a quiz before using it.
+      const group = choices(document.body).filter(item => !item.el.closest(excluded + ', footer'));
+      if (group.length >= 2) {
+        scope = findCommonAncestor(group.flatMap(item => [item.el, item.control]), 32);
+      } else if (action || tabs.length) {
+        const fields = [...document.body.querySelectorAll(editable)]
+          .filter(el => isVisible(el) && !el.closest(excluded + ', footer'));
+        if (fields.length) scope = fields.length === 1 ? fields[0].parentElement : findCommonAncestor(fields, 32);
+      }
+      if (!allowed(scope) || (!action && !tabs.length && !/задание\s*№?\s*\d|выберите|отметьте/i.test(scope.innerText))) return null;
+    }
+    // A picture or question often sits one level above the list of answers.
+    // Stop before crossing into another form, navigation or progress bar.
+    const initialCount = countTaskControls(scope);
+    const hasMediaOrHeading = (el, inChoice) =>
+      [...el.querySelectorAll('h1,h2,h3,[role="heading"],canvas')].some(node => isVisible(node) && !inChoice(node)) ||
+      [...el.querySelectorAll('img,svg')].some(img => isVisible(img) && !inChoice(img) && img.getBoundingClientRect().width >= 100);
+    const ownPromptState = (el) => {
+      const optEls = choices(el).map(item => item.el);
+      const inChoice = node => optEls.some(opt => opt === node || opt.contains(node)) ||
+        (action && (action === node || action.contains(node)));
+      const media = hasMediaOrHeading(el, inChoice);
+      const optLen = optEls.reduce((sum, opt) => sum + normSpace(opt.innerText).length, 0) +
+        (action ? normSpace(action.innerText).length : 0);
+      const ownLen = normSpace(el.innerText).length - optLen;
+      return { media, hasPrompt: media || ownLen >= 16 };
+    };
+    const canClimb = (parent) =>
+      allowed(parent) &&
+      !parent.querySelector('footer, [role="contentinfo"]') &&
+      countTaskControls(parent) === initialCount &&
+      globalThis.CdzAutopilot.answerButtons(parent, isVisible).length <= 1 &&
+      !/\d+\s*\/\s*\d+\s*отвечено|завершить\s+досрочно/i.test(parent.innerText);
+    for (let step = 0; step < 6; step++) {
+      const state = ownPromptState(scope);
+      const parent = scope.parentElement;
+      if (!canClimb(parent)) break;
+      const next = ownPromptState(parent);
+      if (!state.hasPrompt || (!state.media && next.media)) {
+        scope = parent;
+        continue;
+      }
+      break;
+    }
+    return scope;
+  }
+
   function findTaskContainer(tabsInfo = null) {
     const resolvedTabs = tabsInfo || findTaskTabs();
     const stripRoot = resolvedTabs?.stripRoot || null;
@@ -903,8 +974,9 @@
       }
     }
 
-    if (best) return best;
-    return document.querySelector('main, [role="main"], article') || document.body;
+    if (best && countTaskControls(best) && (!stripRoot || !best.contains(stripRoot))) return best;
+    return findAnswerArea(resolvedTabs) || best ||
+      document.querySelector('main, [role="main"], article') || document.body;
   }
 
   function makeWindowScroller() {
@@ -2269,8 +2341,8 @@
     if (tabs.length >= 3) {
       const counts = new Map();
       for (const s of sigs) counts.set(s, (counts.get(s) || 0) + 1);
-      const uniqueIdx = sigs.findIndex((s) => counts.get(s) === 1);
-      if (uniqueIdx >= 0) return uniqueIdx;
+      const uniques = sigs.map((s, i) => (counts.get(s) === 1 ? i : -1)).filter((i) => i >= 0);
+      if (uniques.length === 1) return uniques[0];
     }
 
     let bestIdx = 0;
@@ -4243,9 +4315,11 @@
     taskBar.hidden = false;
     taskBar.innerHTML = nums
       .map((num) => {
-        const solved = solvedMap.has(num);
+        const answer = solvedMap.get(num)?.payload?.answer;
+        const filled = answer && state.autoProof.get(answer.id) === globalThis.CdzAutopilot.signature(answer);
+        const status = filled ? 'Заполнено' : answer ? 'Есть разбор' : 'Без разбора';
         const current = displayedNum === num;
-        return `<button type="button" class="task-pill${solved ? ' is-solved' : ''}${current ? ' is-current' : ''}" data-task-num="${num}">№${num}${solved ? ' ✓' : ''}</button>`;
+        return `<button type="button" title="${status}" aria-label="Задание ${num}. ${status}" class="task-pill${answer ? ' is-solved' : ''}${current ? ' is-current' : ''}" data-task-num="${num}">№${num}${filled ? ' ✓' : answer ? ' •' : ''}</button>`;
       })
       .join('');
   }
@@ -4399,7 +4473,7 @@
         }
         if (match?.el) {
           usedChoiceEls.add(match.el);
-          targets.push({ el: match.el, label: '✓ Верный вариант', color: '#047857' });
+          targets.push({ el: match.el, label: 'Вариант ИИ', color: '#047857' });
         }
       }
     }
@@ -4658,8 +4732,7 @@
     return state.sheetSyncPromise;
   }
 
-  async function afterTaskSolved(payload, storedMeta) {
-    if (!payload?.answer) return;
+  function showAutoHints(payload, storedMeta) {
     if (state.settings.autoHints) {
       state.lastScan = state.lastScan || scanCurrentDomLight();
       state.activeHints = buildHintTargets(payload.answer, storedMeta, state.lastScan);
@@ -4671,6 +4744,11 @@
       }
     }
 
+  }
+
+  async function afterTaskSolved(payload, storedMeta) {
+    if (!payload?.answer) return;
+    showAutoHints(payload, storedMeta);
     let sheetInfo = state.sheet;
     if (state.settings.autoSheetSync) {
       sheetInfo = await syncSheet({ silent: true });
@@ -5676,7 +5754,7 @@
     const beforeHeading = extractHeadingTaskNum(beforeText);
 
     const curActive = detectActiveTaskNumber(beforeRoot, beforeTabs);
-    if (curActive === tabNum && beforeFp.length >= 20) {
+    if (curActive === tabNum && (beforeFp.length >= 20 || countTaskControls(beforeRoot) > 0 || beforeRoot?.querySelector('img, svg, canvas'))) {
       state.lastActiveTabNum = tabNum;
       return { changed: true };
     }
@@ -6667,8 +6745,14 @@
     },
     verify: async (id) => (await bgCall({ type: 'API_RETRY', id, action_token: state.currentAnswer?.action_token || '' })).data,
     navigate: switchToTabAndWait,
-    accept: (result) => { const meta = rememberSession(result, state.currentMeta || {}); renderResult(result, meta); },
-    applied: (answer, proof) => { state.autoProof.set(answer.id, proof); },
+    accept: (result) => {
+      const meta = rememberSession(result, state.currentMeta || {});
+      clearPageHints();
+      renderResult(result, meta);
+      if (state.settings.autoHints) state.lastScan = scanCurrentDomLight();
+      showAutoHints(result, meta);
+    },
+    applied: (answer, proof) => { state.autoProof.set(answer.id, proof); renderTaskBar(); },
     invalidate: () => state.autoProof.clear(),
     checkResults: schedulePostSubmitCheck,
   });

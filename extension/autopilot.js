@@ -1,8 +1,13 @@
 (() => {
   if (globalThis.CdzAutopilot) return;
-  const normalize = (value) => String(value ?? '').normalize('NFKC').toLowerCase().replace(/ё/g, 'е').replace(/[‐‑‒–—−]/g, '-').replace(/[\u00ad\u200b]/g, '').replace(/\s+/g, ' ').trim();
+  const normalize = (value) => String(value ?? '').normalize('NFKC').toLowerCase().replace(/ё/g, 'е').replace(/[‐‑‒–—−]/g, '-').replace(/[«»„“”]/g, '"').replace(/[‘’]/g, "'").replace(/[\u00ad\u200b]/g, '').replace(/\s+/g, ' ').trim();
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const signature = (a) => JSON.stringify([a.answer, a.answer_indexes || [], a.options || []]);
+  const finishLabel = /^(завершить|завершить тест|завершить тестирование|завершить прохождение|завершить выполнение|завершить попытку|завершить экзамен|завершить работу|сдать|сдать работу)$/;
+  function answerButtons(root, visible) {
+    return [...root.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"]')]
+      .filter(el => visible(el) && /^(ответить|проверить|сохранить ответ)$/.test(normalize(el.innerText || el.value || el.getAttribute('aria-label'))));
+  }
   function officialOutcomes(document) {
     const results = new Map();
     for (const el of document.querySelectorAll('[data-task-number], [data-question-number]')) {
@@ -78,10 +83,16 @@
       if (matches.length > 1) throw new Error('На странице несколько одинаковых кнопок действия. Продолжите вручную.');
       return matches[0];
     }
-    function saveButton() {
-      const scope = bridge.scan().taskRoot;
-      return oneButton(/^(ответить|проверить|сохранить ответ)$/, scope, true) ||
-        oneButton(/^(ответить|сохранить ответ)$/, document, true);
+    function saveButton(scan = bridge.scan()) {
+      const local = answerButtons(scan.taskRoot, visible);
+      if (local.length > 1) throw new Error('Вижу несколько кнопок ответа. Откройте одно задание.');
+      return local[0] || oneButton(/^(ответить|сохранить ответ)$/, document, true);
+    }
+    function requireTask(scan) {
+      if (!scan.taskRoot || scan.taskRoot === document.body || scan.taskRoot === document.documentElement) {
+        throw new Error('Не удалось отделить задание от остальной страницы. Откройте один вопрос с вариантами и кнопкой «Ответить».');
+      }
+      saveButton(scan);
     }
     async function saveAnswer() {
       if (!saveButton()) return;
@@ -91,17 +102,25 @@
       }, 2500);
       if (!button) throw new Error('Кнопка «Ответить» осталась недоступной. Проверьте заполнение задания.');
       const before = snapshot();
-      const count = progress()?.done;
+      const beforeQuestion = questionId();
+      const count = progress();
       await click(button, 'Сохраняю ответ', () => {
         if (saveButton() !== button || snapshot() !== before) throw new Error('Задание изменилось перед сохранением.');
       });
+      bridge.status('Жду подтверждения ответа…');
       await wait(300);
       const accepted = await until(() => {
+        if (count) {
+          const next = progress();
+          return (next?.total === count.total && next.done > count.done) ||
+            questionId() !== beforeQuestion ||
+            (!next && /тест заверш[её]н|работа завершена|итоговый результат|результаты теста/i.test(bridge.pageText()));
+        }
         const current = saveButton();
-        return !current || disabled(current) || progress()?.done > count ||
+        return !current || disabled(current) ||
           /ответ (?:сохран[её]н|принят)|ответили верно/i.test(bridge.pageText?.() || '') ||
           (!button.isConnected && snapshot() !== before);
-      }, 2500);
+      }, count ? 5000 : 2500);
       if (!accepted) throw new Error('Нажал «Ответить», но страница не подтвердила сохранение. Проверьте ответ.');
     }
     async function changed(before, timeout = 6000) {
@@ -122,7 +141,15 @@
       const texts = indexes.length ? indexes.map(index => answer.options?.[index]) : [answer.answer];
       if (!texts.every(normalize)) throw new Error('ИИ не указал варианты для выбора.');
       const choices = scan.choiceEls;
-      const find = (list, text) => exact(list, text, item => item.text);
+      const find = (list, text) => {
+        const direct = list.filter(item => normalize(item.text) === normalize(text));
+        if (direct.length === 1) return direct[0];
+        if (!direct.length) {
+          const stripped = String(text ?? '').replace(/^\s*\d+\s*[.)]\s+/, '');
+          if (stripped !== text) return exact(list, stripped, item => item.text);
+        }
+        return exact(list, text, item => item.text);
+      };
       const selected = texts.map(text => find(choices, text));
       const wanted = new Set(selected.map(item => normalize(item.text)));
       const keys = choices.map(item => normalize(item.text));
@@ -210,7 +237,7 @@
     }
     async function apply(answer) {
       const scan = bridge.scan();
-      if (!scan.taskRoot || scan.taskRoot === document.body || scan.taskRoot === document.documentElement) throw new Error('Не найден отдельный контейнер задания. Откройте конкретный вопрос.');
+      requireTask(scan);
       if (scan.choiceEls.length && (scan.inputEls.length || scan.dropdownEls.length)) throw new Error('В задании одновременно есть варианты и поля. Проверьте ответ вручную.');
       if (scan.choiceEls.length && !scan.inputEls.length && !scan.dropdownEls.length) return applyChoices(answer, scan);
       const dropdowns = scan.dropdownEls || [];
@@ -271,6 +298,7 @@
             const switched = await bridge.navigate(targets[step].num, targets[step].el, click);
             check(); if (!switched.changed) throw new Error('Не удалось открыть следующее задание.');
           }
+          requireTask(bridge.scan());
           const before = snapshot();
           const originalQuestion = questionId();
           if (seen.has(before)) throw new Error('Страница осталась на уже обработанном задании.');
@@ -305,7 +333,8 @@
           if (questionId() !== originalQuestion) continue;
           const next = oneButton(/^(далее|следующее задание|следующий вопрос)$/i);
           if (!next) {
-            allDone = Boolean(oneButton(/^(завершить|завершить тест|завершить работу|сдать|сдать работу)$/i));
+            const now = progress();
+            allDone = Boolean(oneButton(finishLabel)) && (!now || now.done === now.total);
             if (!allDone && snapshot() !== filled && saveButton() && !disabled(saveButton())) continue;
             break;
           }
@@ -318,9 +347,13 @@
           bridge.checkResults();
           bridge.status(`Платформа показала завершение работы. Заполнено ${completed} заданий; проверьте результат.`);
         } else if (allDone && config.autoSubmit) {
-          const finish = oneButton(/^(завершить|завершить тест|завершить работу|сдать|сдать работу)$/i);
+          const finish = await until(() => oneButton(finishLabel), 2500);
           if (!finish) throw new Error('Ответы заполнены, но финальная кнопка сдачи не найдена.');
-          await click(finish, 'Нажимаю кнопку сдачи'); await wait(300); check();
+          await click(finish, 'Нажимаю кнопку сдачи', () => {
+            const now = progress();
+            if (oneButton(finishLabel) !== finish || (now && now.done !== now.total)) throw new Error('Сдача остановлена. Проверьте число сохранённых ответов.');
+          });
+          await wait(300); check();
           const dialogs = [...document.querySelectorAll('[role="dialog"], dialog[open]')].filter(visible);
           if (dialogs.length === 1) {
             const confirm = oneButton(/^(да|подтвердить|завершить|сдать|сдать работу)$/i, dialogs[0]);
@@ -349,5 +382,5 @@
     document.addEventListener('pointerdown', userInteraction, true);
     return { run, stop, apply, get running() { return running; } };
   }
-  globalThis.CdzAutopilot = { create, normalize, signature, officialOutcomes };
+  globalThis.CdzAutopilot = { create, normalize, signature, officialOutcomes, answerButtons };
 })();

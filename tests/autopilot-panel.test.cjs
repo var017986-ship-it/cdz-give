@@ -12,8 +12,8 @@ const choices = '<input hidden type="radio" name="r" id="a"><label for="a">Др�
   '<input hidden type="radio" name="r" id="b"><label for="b">Союзные слова — это <em>местоимения и наречия.</em></label>';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function panel(t, html, result = answer) {
-  const dom = new JSDOM('<main><h1>' + question + '</h1>' + html + '</main>', {
+async function panel(t, html, result = answer, { raw = false, autoSubmit = false } = {}) {
+  const dom = new JSDOM(raw ? html : '<main><h1>' + question + '</h1>' + html + '</main>', {
     runScripts: 'outside-only', url: 'https://preview.invalid/', pretendToBeVisual: true
   });
   const w = dom.window;
@@ -25,9 +25,11 @@ async function panel(t, html, result = answer) {
   w.HTMLElement.prototype.scrollIntoView = function() { scrolls.push(this); };
   Object.defineProperty(w.HTMLElement.prototype, 'innerText', { get() { return this.textContent; } });
   w.Element.prototype.getBoundingClientRect = function() {
-    if (this.hidden) return new w.DOMRect();
+    if (this.closest('[hidden]')) return new w.DOMRect();
+    if (this.matches('nav button')) return new w.DOMRect(30, 80 + Number(this.textContent) * 55, 46, 46);
+    if (this.matches('nav')) return new w.DOMRect(20, 130, 64, 230);
     if (this.matches('.dot')) return new w.DOMRect(this.id[0] === 'l' ? 280 : 370, Number(this.id[1]) * 60, 18, 18);
-    if (this.matches('main')) return new w.DOMRect(80, 20, 700, 500);
+    if (this.matches('main, .layout, .paper')) return new w.DOMRect(80, 20, 700, 500);
     if (this.matches('input,select')) return new w.DOMRect(80, 240, 120, 40);
     return new w.DOMRect(80, 120, 320, 48);
   };
@@ -36,8 +38,8 @@ async function panel(t, html, result = answer) {
   const fallback = w.chrome.runtime.sendMessage;
   w.chrome.runtime.sendMessage = (msg, callback) => {
     calls.push(msg);
-    if (msg.type === 'AI_GET_CONFIG') return callback({ ok: true, config: { hasKey: true, verifyBeforeFill: true, maxTasks: 5 } });
-    if (['API_SOLVE', 'API_RETRY'].includes(msg.type)) return callback({ ok: true, data: { answer: result } });
+    if (msg.type === 'AI_GET_CONFIG') return callback({ ok: true, config: { hasKey: true, verifyBeforeFill: true, maxTasks: 5, autoSubmit } });
+    if (['API_SOLVE', 'API_RETRY'].includes(msg.type)) return callback({ ok: true, data: { answer: typeof result === 'function' ? result(msg) : result } });
     return fallback(msg, callback);
   };
   for (const file of JSON.parse(fs.readFileSync('extension/manifest.json')).content_scripts[0].js) exec('extension/' + file);
@@ -47,7 +49,7 @@ async function panel(t, html, result = answer) {
   const run = async () => {
     ui('btn-autopilot').click();
     await sleep(10);
-    for (let i = 0; i < 250 && /Остановить/.test(ui('btn-autopilot').textContent); i++) await sleep(25);
+    for (let i = 0; i < 640 && /Остановить/.test(ui('btn-autopilot').textContent); i++) await sleep(25);
     assert.doesNotMatch(ui('btn-autopilot').textContent, /Остановить/, 'Автопрохождение зависло');
     return ui('err-box').textContent;
   };
@@ -149,4 +151,123 @@ test('unconfirmed wire aborts before the next connection or save', async t => {
   assert.match(await p.run(), /не подтвердила линию/);
   assert.equal(drags, 1);
   assert.equal(saves, 0);
+});
+
+test('four unnamed div questions: restrict input to five checkboxes, confirm each save, then finish only when enabled', async t => {
+  const captions = ['Озеро у дороги.', 'Река впадает в море.', 'На юге есть горы.', 'На севере лес.', 'Канал в центре.'];
+  const steps = [[1,2], [0,4], [2,3], [0,1]];
+  const tabs = steps.map((_, i) => '<button aria-selected="' + (i === 0) + '">' + (i + 1) + '</button>').join('');
+  const layout = '<div class="layout"><header>Профиль ученика</header><nav>' + tabs + '</nav>' +
+    '<aside><label><input id="other" type="checkbox" checked>Уведомления</label></aside>' +
+    '<div class="paper"></div><footer><span>0 / 4 отвечено</span><button>Завершить досрочно</button></footer></div>';
+  let step = 0;
+  const saves = [], submitted = [], statuses = [];
+  const p = await panel(t, layout, () => ({ ...answer, id: 100 + step, options: captions,
+    answer_indexes: steps[step], answer: steps[step].map(i => captions[i]).join('; ') }),
+    { raw: true, autoSubmit: true });
+  const paper = p.doc.querySelector('.paper');
+  const finish = p.doc.querySelector('footer button');
+  finish.onclick = () => submitted.push(saves.length);
+  function render() {
+    const variants = captions.map((value, i) => '<div><input hidden type="checkbox" id="c' + i +
+      '"><label for="c' + i + '">' + value + '</label></div>').join('');
+    paper.innerHTML = '<div>Задание ' + (step + 1) + '. Изучите карту и выберите два утверждения.</div>' +
+      '<div><div>' + variants + '</div><div><button disabled><span>Ответить</span></button></div></div>';
+    const button = paper.querySelector('button');
+    paper.onchange = () => { button.disabled = paper.querySelectorAll(':checked').length !== 2; };
+    button.onclick = () => {
+      statuses.push(p.ui('task-bar').querySelector('[data-task-num="' + (step + 1) + '"]').title);
+      saves.push([step, ...[...paper.querySelectorAll(':checked')].map(el => el.id)]);
+      button.disabled = true;
+      const count = saves.length;
+      setTimeout(() => {
+        p.doc.querySelector('footer span').textContent = count + ' / 4 отвечено';
+        if (count === 4) finish.textContent = 'Завершить тест';
+      }, count === 4 ? 640 : 90);
+    };
+  }
+  render();
+  p.doc.querySelector('nav').onclick = e => {
+    step = Number(e.target.textContent) - 1;
+    for (const tab of p.doc.querySelectorAll('nav button')) tab.setAttribute('aria-selected', String(tab === e.target));
+    render();
+  };
+  assert.equal(await p.run(), '');
+  assert.deepEqual(saves, steps.map((pair, i) => [i, ...pair.map(n => 'c' + n)]));
+  assert.deepEqual(submitted, [4]);
+  assert.deepEqual(statuses, Array(4).fill('Есть разбор'));
+  assert.equal(p.ui('task-bar').querySelectorAll('[title="Заполнено"]').length, 4);
+  assert.ok(p.doc.querySelector('#other').checked);
+  const solves = p.calls.filter(msg => msg.type === 'API_SOLVE');
+  assert.equal(solves.length, 4);
+  for (const [i, msg] of solves.entries()) {
+    assert.ok(msg.payload.text.includes('Задание ' + (i + 1)));
+    assert.doesNotMatch(msg.payload.text, /Профиль|Уведомления|отвечено/);
+  }
+});
+
+test('a detached response bar works with a bounded group of hidden radio inputs', async t => {
+  const p = await panel(t, '<div class="paper"><div>' + question + '</div>' + choices +
+    '</div><footer><button disabled>Ответить</button></footer>', answer, {raw: true});
+  const button = p.doc.querySelector('footer button');
+  let saved = 0;
+  p.doc.onchange = () => { button.disabled = false; };
+  button.onclick = () => { saved++; button.disabled = true; };
+  assert.equal(await p.run(), '');
+  assert.equal(p.doc.querySelector('#b').checked,true);
+  assert.equal(saved,1);
+});
+
+test('two unrelated answer forms never trigger a model call or a checkbox click', async t => {
+  const block = id => '<div><label><input type="checkbox">' + id + '</label><label><input type="checkbox">Б</label><button>Ответить</button></div>';
+  const p = await panel(t, block('Первый') + block('Второй'), answer, {raw: true});
+  assert.ok(await p.run());
+  assert.equal(p.calls.filter(m => ['CAPTURE_TAB','API_SOLVE','API_RETRY'].includes(m.type)).length, 0);
+  assert.equal(p.doc.querySelectorAll(':checked').length, 0);
+});
+
+test('options with punctuation and quotes still climb to include the prompt and match numbered AI options', async t => {
+  const opt1 = 'Был ли подписан «Туркманчайский договор»?';
+  const opt2 = 'Укажите дату входа в состав империи?';
+  const layout = '<div class="layout"><header>МЭШ</header>' +
+    '<div class="paper"><div><img alt="Карта" width="320" height="200"></div><div>Задание 1. Изучите схему.</div>' +
+    '<div><div><input hidden type="checkbox" id="q1"><label for="q1">' + opt1 + '</label>' +
+    '<input hidden type="checkbox" id="q2"><label for="q2">' + opt2 + '</label></div>' +
+    '<div><button disabled><span>Ответить</span></button></div></div></div>' +
+    '<div class="bar"><span>0 / 1 отвечено</span><button>Завершить досрочно</button></div></div>';
+  const p = await panel(t, layout, {
+    ...answer,
+    options: ['1) Был ли подписан "Туркманчайский договор"?', '2) ' + opt2],
+    answer_indexes: [0],
+    answer: 'Был ли подписан "Туркманчайский договор"?',
+  }, { raw: true });
+  const btn = p.doc.querySelector('.paper button');
+  let saved = 0;
+  p.doc.querySelector('.paper').onchange = () => { btn.disabled = !p.doc.querySelector('#q1').checked; };
+  btn.onclick = () => {
+    saved++;
+    btn.disabled = true;
+    p.doc.querySelector('.bar span').textContent = '1 / 1 отвечено';
+  };
+  assert.equal(await p.run(), '');
+  assert.equal(saved, 1);
+  assert.equal(p.doc.querySelector('#q1').checked, true);
+  assert.equal(p.doc.querySelector('#q2').checked, false);
+  const solveText = p.calls.find(m => m.type === 'API_SOLVE').payload.text;
+  assert.ok(solveText.includes('Изучите схему'));
+  assert.doesNotMatch(solveText, /Завершить досрочно|отвечено/);
+});
+
+test('detached response bar works for a single text input question', async t => {
+  const layout = '<div class="layout"><div class="paper"><div>Задание 1. Сколько букв в слове «река»?</div>' +
+    '<input type="text" aria-label="Ответ"></div><footer><button disabled>Ответить</button></footer></div>';
+  const p = await panel(t, layout, { ...answer, options: [], answer_indexes: [], answer: '4' }, { raw: true });
+  const input = p.doc.querySelector('input');
+  const btn = p.doc.querySelector('footer button');
+  let saved = 0;
+  input.oninput = () => { btn.disabled = input.value !== '4'; };
+  btn.onclick = () => { saved++; btn.disabled = true; };
+  assert.equal(await p.run(), '');
+  assert.equal(input.value, '4');
+  assert.equal(saved, 1);
 });
