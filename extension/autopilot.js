@@ -1,6 +1,6 @@
 (() => {
   if (globalThis.CdzAutopilot) return;
-  const normalize = (value) => String(value ?? '').normalize('NFKC').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+  const normalize = (value) => String(value ?? '').normalize('NFKC').toLowerCase().replace(/ё/g, 'е').replace(/[‐‑‒–—−]/g, '-').replace(/[\u00ad\u200b]/g, '').replace(/\s+/g, ' ').trim();
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const signature = (a) => JSON.stringify([a.answer, a.answer_indexes || [], a.options || []]);
   function officialOutcomes(document) {
@@ -33,13 +33,76 @@
       const scan = bridge.scan();
       return normalize(scan.taskRoot?.innerText || '').slice(0, 18000);
     }
-    function buttons(pattern, root = document) {
-      return [...root.querySelectorAll('button, [role="button"], input[type="submit"]')].filter((el) => visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true' && pattern.test(normalize(el.innerText || el.value || el.getAttribute('aria-label'))));
+    function progress() {
+      const m = bridge.pageText?.().match(/(\d+)\s*\/\s*(\d+)\s*отвечено/i);
+      return m && { done: Number(m[1]), total: Number(m[2]) };
     }
-    function oneButton(pattern, root) {
-      const matches = buttons(pattern, root);
+    function questionId() {
+      const { taskRoot, tabsInfo } = bridge.scan();
+      const active = tabsInfo.tabs[tabsInfo.activeIndex]?.num;
+      const heading = taskRoot?.querySelector('h1,h2,h3,[role="heading"]')?.innerText;
+      return JSON.stringify([active, normalize(heading)]);
+    }
+    const disabled = el => !el || el.matches(':disabled, [aria-disabled="true"]') || Boolean(el.closest('[inert]'));
+    async function until(test, timeout = 1600) {
+      const start = Date.now();
+      do {
+        check();
+        const value = test();
+        if (value) return value;
+        await wait(80);
+      } while (Date.now() - start < timeout);
+      check();
+      return false;
+    }
+    async function point(el, label, surface = el) {
+      check();
+      if (!el?.isConnected || !visible(surface) || disabled(el)) throw new Error('Элемент задания недоступен. Проверьте страницу.');
+      bridge.status(label);
+      await bridge.point?.(surface, label);
+      check();
+      if (!el.isConnected || !visible(surface) || disabled(el)) throw new Error('Элемент изменился перед действием. Проверьте страницу.');
+    }
+    async function click(el, label, guard) {
+      await point(el, label);
+      check();
+      guard?.();
+      el.click();
+    }
+    function buttons(pattern, root = document, includeDisabled = false) {
+      return [...root.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"]')].filter(el =>
+        visible(el) && (includeDisabled || !disabled(el)) && pattern.test(normalize(el.innerText || el.value || el.getAttribute('aria-label'))));
+    }
+    function oneButton(pattern, root, includeDisabled) {
+      const matches = buttons(pattern, root, includeDisabled);
       if (matches.length > 1) throw new Error('На странице несколько одинаковых кнопок действия. Продолжите вручную.');
       return matches[0];
+    }
+    function saveButton() {
+      const scope = bridge.scan().taskRoot;
+      return oneButton(/^(ответить|проверить|сохранить ответ)$/, scope, true) ||
+        oneButton(/^(ответить|сохранить ответ)$/, document, true);
+    }
+    async function saveAnswer() {
+      if (!saveButton()) return;
+      const button = await until(() => {
+        const current = saveButton();
+        return !disabled(current) && current;
+      }, 2500);
+      if (!button) throw new Error('Кнопка «Ответить» осталась недоступной. Проверьте заполнение задания.');
+      const before = snapshot();
+      const count = progress()?.done;
+      await click(button, 'Сохраняю ответ', () => {
+        if (saveButton() !== button || snapshot() !== before) throw new Error('Задание изменилось перед сохранением.');
+      });
+      await wait(300);
+      const accepted = await until(() => {
+        const current = saveButton();
+        return !current || disabled(current) || progress()?.done > count ||
+          /ответ (?:сохран[её]н|принят)|ответили верно/i.test(bridge.pageText?.() || '') ||
+          (!button.isConnected && snapshot() !== before);
+      }, 2500);
+      if (!accepted) throw new Error('Нажал «Ответить», но страница не подтвердила сохранение. Проверьте ответ.');
     }
     async function changed(before, timeout = 6000) {
       const start = Date.now();
@@ -47,30 +110,63 @@
       return false;
     }
     function control(choice) {
-      if (choice.el.matches('input[type="radio"],input[type="checkbox"],[role="radio"],[role="checkbox"]')) return choice.el;
-      return choice.el.querySelector('input[type="radio"],input[type="checkbox"],[role="radio"],[role="checkbox"]');
+      const selector = 'input[type="radio"],input[type="checkbox"],[role="radio"],[role="checkbox"]';
+      if (choice.control) return choice.control;
+      if (choice.el.matches(selector)) return choice.el;
+      return choice.el.control || choice.el.querySelector(selector);
     }
     const checked = (el) => Boolean(el && (el.matches('input') ? el.checked : el.getAttribute('aria-checked') === 'true'));
+    const radio = el => el.matches('input[type="radio"],[role="radio"]');
     async function applyChoices(answer, scan) {
-      const indexes = answer.answer_indexes?.length ? answer.answer_indexes : answer.answer_index >= 0 ? [answer.answer_index] : [];
-      if (!indexes.length || !answer.options?.length) throw new Error('ИИ не указал варианты для выбора.');
-      const selected = indexes.map((index) => exact(scan.choiceEls, answer.options[index], (choice) => choice.text));
-      if (selected.some((choice) => !control(choice))) throw new Error('Не поддерживается элемент выбора.');
-      const radios = selected.filter((choice) => control(choice).matches('[type="radio"],[role="radio"]'));
-      if (radios.length && selected.length !== 1) throw new Error('Модель выбрала несколько ответов для одиночного выбора.');
-      const selectedText = new Set(selected.map((choice) => normalize(choice.text)));
-      for (const original of scan.choiceEls) {
-        check();
-        const fresh = exact(bridge.scan().choiceEls, original.text, (choice) => choice.text);
-        const el = control(fresh);
-        if (!el || el.disabled) throw new Error('Поле выбора недоступно.');
-        const desired = selectedText.has(normalize(original.text));
-        if (checked(el) !== desired && (desired || el.matches('[type="checkbox"],[role="checkbox"]'))) {
-          el.click(); await wait(100);
-        }
+      const indexes = answer.answer_indexes?.length ? answer.answer_indexes : Number.isInteger(answer.answer_index) && answer.answer_index >= 0 ? [answer.answer_index] : [];
+      const texts = indexes.length ? indexes.map(index => answer.options?.[index]) : [answer.answer];
+      if (!texts.every(normalize)) throw new Error('ИИ не указал варианты для выбора.');
+      const choices = scan.choiceEls;
+      const find = (list, text) => exact(list, text, item => item.text);
+      const selected = texts.map(text => find(choices, text));
+      const wanted = new Set(selected.map(item => normalize(item.text)));
+      const keys = choices.map(item => normalize(item.text));
+      if (keys.some(key => !key) || new Set(keys).size !== keys.length) throw new Error('Неоднозначные подписи вариантов. Выберите ответ вручную.');
+      if (choices.some(item => disabled(control(item)))) throw new Error('Поле выбора недоступно.');
+      const single = radio(control(choices[0]));
+      if (choices.some(item => radio(control(item)) !== single)) throw new Error('В одном задании несколько типов выбора. Проверьте ответ вручную.');
+      if (single && selected.length !== 1) throw new Error('Модель выбрала несколько ответов для одиночного выбора.');
+      const direct = choices.find(item => normalize(item.text) === normalize(answer.answer));
+      if (single && direct && !wanted.has(normalize(direct.text))) throw new Error('Номер варианта и текст ответа ИИ расходятся. Проверьте ответ.');
+      function freshChoices() {
+        const current = bridge.scan().choiceEls;
+        if (current.length !== keys.length) return null;
+        const byText = new Map(current.map(item => [normalize(item.text), item]));
+        if (!keys.every(key => byText.has(key))) return null;
+        return byText;
       }
-      for (const choice of bridge.scan().choiceEls) {
-        if (checked(control(choice)) !== selectedText.has(normalize(choice.text))) throw new Error('Страница не подтвердила выбор варианта. Автопрохождение остановлено.');
+      for (const [index, key] of keys.entries()) {
+        check();
+        const desired = wanted.has(key);
+        if (!desired && single) continue;
+        const item = freshChoices()?.get(key);
+        if (!item || disabled(control(item))) throw new Error('Варианты ответа изменились. Проверьте задание.');
+        const el = control(item);
+        if (checked(el) === desired) continue;
+        const label = item.label || (item.el.matches('label') && item.el.control === el ? item.el : null);
+        const surface = visible(el) ? el : label || item.el;
+        const action = (desired ? 'Выбираю вариант ' : 'Снимаю отметку ') + (index + 1);
+        await point(el, action, surface);
+        check();
+        const current = freshChoices()?.get(key);
+        if (!current || control(current) !== el || (label && (!label.isConnected || label.control !== el))) throw new Error('Вариант изменился перед нажатием.');
+        if (checked(el) !== desired) (label || el).click();
+        const confirmed = await until(() => {
+          const fresh = freshChoices()?.get(key);
+          return fresh && checked(control(fresh)) === desired;
+        });
+        if (!confirmed) throw new Error('Страница не подтвердила выбор варианта. Проверьте ответ вручную.');
+      }
+      await wait(120);
+      check();
+      const final = freshChoices();
+      if (!final || keys.some(key => checked(control(final.get(key))) !== wanted.has(key))) {
+        throw new Error('Страница не сохранила все отметки. Проверьте ответ вручную.');
       }
     }
     function inputValue(el, value) {
@@ -91,25 +187,39 @@
     async function selectValue(el, value) {
       if (el.matches('select')) {
         const option = exact([...el.options], value, (item) => item.text);
+        if (disabled(option)) throw new Error('Вариант списка недоступен.');
+        await point(el, 'Выбираю значение списка');
+        check();
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, option.value);
         el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
         await wait(100);
         if (el.value !== option.value) throw new Error('Список не принял выбранный ответ.');
         return;
       }
-      el.click(); await wait(200); check();
-      const options = [...document.querySelectorAll('[role="option"], [role="menuitemradio"], [role="listbox"] label, [role="listbox"] li')].filter(visible);
-      const option = exact(options, value, (item) => item.innerText);
-      option.click(); await wait(180);
+      await click(el, 'Открываю список');
+      const option = await until(() => {
+        const popup = document.getElementById(el.getAttribute('aria-controls')) || document;
+        const items = [...popup.querySelectorAll('[role="option"], [role="menuitemradio"], [role="listbox"] label, [role="listbox"] li')].filter(visible);
+        return items.length && exact(items, value, (item) => item.innerText);
+      });
+      if (!option) throw new Error('Не удалось открыть список вариантов.');
+      await click(option, 'Выбираю значение списка');
+      await wait(180); check();
       const text = normalize(el.innerText || el.textContent);
       if (text !== normalize(value) && !text.includes(normalize(value))) throw new Error('Не удалось подтвердить значение списка.');
     }
     async function apply(answer) {
       const scan = bridge.scan();
       if (!scan.taskRoot || scan.taskRoot === document.body || scan.taskRoot === document.documentElement) throw new Error('Не найден отдельный контейнер задания. Откройте конкретный вопрос.');
+      if (scan.choiceEls.length && (scan.inputEls.length || scan.dropdownEls.length)) throw new Error('В задании одновременно есть варианты и поля. Проверьте ответ вручную.');
       if (scan.choiceEls.length && !scan.inputEls.length && !scan.dropdownEls.length) return applyChoices(answer, scan);
       const dropdowns = scan.dropdownEls || [];
       const inputs = scan.inputEls || [];
+      if (scan.board && !dropdowns.length && !inputs.length) {
+        return globalThis.CdzMatching.fill(scan.board, bridge.parseMatching(answer.answer)?.pairs, {
+          point, check, until, visible, drag: bridge.drag,
+        });
+      }
       let pairs = bridge.parseBlanks(answer.answer, dropdowns.length, inputs.length);
       if (!pairs.length && inputs.length === 1 && !dropdowns.length) pairs = [{ kind: 'input', num: 1, value: answer.answer }];
       if (!pairs.length && dropdowns.length === 1 && !inputs.length) pairs = [{ kind: 'dropdown', num: 1, value: answer.answer }];
@@ -125,6 +235,8 @@
         const el = (pair.kind === 'input' ? fresh.inputEls : fresh.dropdownEls)[pair.num - 1]?.el;
         if (!el) throw new Error('Поля задания изменились во время заполнения.');
         if (pair.kind === 'input') {
+          await point(el, 'Заполняю поле ' + pair.num);
+          check();
           inputValue(el, pair.value); await wait(100);
           const current = bridge.scan().inputEls[pair.num - 1];
           if (normalize(current?.value) !== normalize(pair.value)) throw new Error('Страница не приняла введённое значение.');
@@ -134,24 +246,33 @@
     async function run() {
       if (running) { stop(); return; }
       if (bridge.busy()) throw new Error('Дождитесь завершения текущего разбора.');
-      const config = await bridge.config();
-      if (config.mode === 'byok' && !config.hasKey) throw new Error('Сначала добавьте свой API-ключ в «Ключи и модели».');
       running = true; stopped = false; bridge.running(true);
       let completed = 0;
       let allDone = false;
       let platformFinished = false;
       try {
+        const config = await bridge.config();
+        check();
+        if (config.mode === 'byok' && !config.hasKey) throw new Error('Сначала добавьте свой API-ключ в «Ключи и модели».');
         const initial = bridge.scan();
-        const targets = initial.tabsInfo.tabs.length ? [...initial.tabsInfo.tabs].sort((a, b) => a.num - b.num) : null;
+        const { tabs, activeIndex } = initial.tabsInfo;
+        const start = progress();
+        // Continue from the open question when the platform already reports saved work.
+        const resume = activeIndex > 0 && start?.total === tabs.length && start.done > 0;
+        const targets = tabs.length ? tabs.slice(resume ? activeIndex : 0)
+          .filter(tab => tab.el.getAttribute('data-answered') !== 'true')
+          .sort((a, b) => a.num - b.num) : null;
+        if (targets && !targets.length) throw new Error('Нет заданий для заполнения. Проверьте уже сохранённые ответы.');
         const count = targets ? Math.min(targets.length, config.maxTasks) : config.maxTasks;
         const seen = new Set();
         for (let step = 0; step < count; step++) {
           check();
           if (targets) {
-            const switched = await bridge.navigate(targets[step].num, targets[step].el);
+            const switched = await bridge.navigate(targets[step].num, targets[step].el, click);
             check(); if (!switched.changed) throw new Error('Не удалось открыть следующее задание.');
           }
           const before = snapshot();
+          const originalQuestion = questionId();
           if (seen.has(before)) throw new Error('Страница осталась на уже обработанном задании.');
           seen.add(before);
           bridge.status(`Автопрохождение · задание ${step + 1}`);
@@ -164,26 +285,33 @@
             result = await bridge.verify(result.answer.id); check(); bridge.accept(result);
           }
           if (snapshot() !== before) throw new Error('Задание изменилось во время перепроверки.');
-          if (Number(result.answer.confidence) < 0.8) throw new Error('Модель не уверена в ответе. Проверьте задание вручную.');
+          if (!(Number(result.answer.confidence) >= 0.8)) throw new Error('Модель не уверена в ответе. Проверьте задание вручную.');
           await apply(result.answer); check();
+          if (questionId() !== originalQuestion) throw new Error('Во время заполнения открылся другой вопрос. Проверьте сохранение ответа.');
+          const filled = snapshot();
+          await saveAnswer(); check();
           bridge.applied(result.answer, signature(result.answer));
-          const scope = bridge.scan().taskRoot;
-          const answerButton = oneButton(/^(ответить|проверить|сохранить ответ)$/i, scope) || oneButton(/^(ответить|сохранить ответ)$/i);
-          if (answerButton) { answerButton.click(); await wait(350); check(); }
           completed++;
           bridge.status(`Заполнено заданий: ${completed}`);
           const pageText = bridge.pageText ? bridge.pageText() : '';
           if (/(тест заверш[её]н|работа завершена|итоговый результат|результаты теста)/i.test(pageText) && !buttons(/^(ответить|далее|следующее задание|следующий вопрос)$/i).length) {
             platformFinished = true; allDone = true; break;
           }
-          if (targets) { allDone = completed === targets.length; continue; }
-          if (snapshot() !== before) continue;
+          if (targets) {
+            const now = progress();
+            allDone = completed === targets.length && (now ? now.done === now.total : targets.length === tabs.length);
+            continue;
+          }
+          if (questionId() !== originalQuestion) continue;
           const next = oneButton(/^(далее|следующее задание|следующий вопрос)$/i);
           if (!next) {
             allDone = Boolean(oneButton(/^(завершить|завершить тест|завершить работу|сдать|сдать работу)$/i));
+            if (!allDone && snapshot() !== filled && saveButton() && !disabled(saveButton())) continue;
             break;
           }
-          next.click(); if (!(await changed(before))) throw new Error('Следующий вопрос не загрузился.');
+          const current = snapshot();
+          await click(next, 'Открываю следующий вопрос');
+          if (!(await changed(current))) throw new Error('Следующий вопрос не загрузился.');
         }
         check();
         if (platformFinished) {
@@ -192,29 +320,30 @@
         } else if (allDone && config.autoSubmit) {
           const finish = oneButton(/^(завершить|завершить тест|завершить работу|сдать|сдать работу)$/i);
           if (!finish) throw new Error('Ответы заполнены, но финальная кнопка сдачи не найдена.');
-          finish.click(); await wait(300); check();
+          await click(finish, 'Нажимаю кнопку сдачи'); await wait(300); check();
           const dialogs = [...document.querySelectorAll('[role="dialog"], dialog[open]')].filter(visible);
           if (dialogs.length === 1) {
             const confirm = oneButton(/^(да|подтвердить|завершить|сдать|сдать работу)$/i, dialogs[0]);
             if (!confirm) throw new Error('Открыто окно сдачи. Подтвердите его вручную.');
-            confirm.click();
+            await click(confirm, 'Подтверждаю сдачу');
           }
           await wait(700); bridge.checkResults();
           bridge.status(`Сдача запрошена. Заполнено ${completed} заданий; проверьте результат платформы.`);
         } else {
-          bridge.status(allDone ? `Заполнено ${completed} заданий. Финальная сдача отключена — проверьте ответы и сдайте работу самостоятельно.` : `Заполнено ${completed} заданий. Достигнут предел или не найдена следующая кнопка; продолжите вручную.`);
+          bridge.status((allDone ? 'Ответы заполнены. Финальная сдача отключена. Проверьте работу перед сдачей.' :
+            'Проход остановлен. Проверьте оставшиеся задания.') + ' Заполнено за этот запуск — ' + completed + '.');
         }
       } catch (error) { bridge.error(error.message); }
       finally { running = false; bridge.running(false); }
     }
     function userInteraction(event) {
-      if (event.isTrusted && !event.target.closest('#cdz-helper-root')) {
+      if (event.isTrusted && !event.target.closest?.('#cdz-helper-root')) {
         bridge.invalidate();
         if (running) stop();
       }
     }
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && running) stop();
+      if (event.isTrusted && event.key === 'Escape' && running) stop();
       else userInteraction(event);
     }, true);
     document.addEventListener('pointerdown', userInteraction, true);

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Автопрохождение — локальная проверка</title>
+<link rel="stylesheet" href="/theme.css">
+<style>
+body { margin: 0; color: #193D35; }
+nav { position: fixed; top: 90px; left: 8px; display: grid; gap: 5px; }
+button, label { display: block; font: inherit; border: 1px solid #b5cdc6; padding: 14px; border-radius: 12px; background: white; margin: 4px; cursor: pointer; }
+button:disabled { opacity: .5; }
+[aria-selected="true"], input:checked + label { background:#193D35; color:white; }
+main { margin: 70px 0 90px 70px; padding:16px; max-width: 640px; min-height:380px; }
+h1 { font-size: 24px; }
+#outcome { position:fixed; left:0; top:0; right:0; padding:12px; background:#e5efeb; }
+#cards { display:grid; grid-template-columns: 1fr 1fr; gap:90px; }
+.row { display:flex; align-items:center; justify-content:space-between; padding:12px; gap:8px; margin:10px 0; border:1px solid #b5cdc6; border-radius:10px; }
+.dot { height:20px; width:20px; flex:none; border: 2px solid #193d35; border-radius:50%; cursor: crosshair; }
+svg { position:absolute; inset:0; overflow:visible; pointer-events:none; }
+</style></head>
+<body>
+<nav><button aria-selected="true">1</button><button>2</button></nav>
+<main><h1>Задание 1. Какое слово обозначает действие?</h1>
+<input type="radio" name="w" id="a" hidden><label for="a">Море</label>
+<p style="height:100vh">Нужный вариант ниже, за краем экрана.</p>
+<input type="radio" name="w" id="b" hidden><label for="b">Бежать</label>
+<button disabled>Ответить</button></main>
+<div id="outcome" role="status">Локальная проверка · Откройте РешуЦДЗ и запустите автопрохождение</div>
+<template id="second">
+<h1>Задание 2. Распределите слова на группы.</h1>
+<div id="cards"><div><div class="row">Предмет<i class="dot"></i></div><div class="row">Действие<i class="dot"></i></div></div>
+<div><div class="row"><i class="dot"></i>Река</div><div class="row"><i class="dot"></i>Бежать</div>
+<div class="row"><i class="dot"></i>Море</div></div></div>
+<svg width="20" height="20"></svg>
+<button disabled>Ответить</button><button>Сдать работу</button>
+</template>
+<script src="/__preview/mock.js"></script>
+<script>
+const main = document.querySelector('main'), result = document.getElementById('outcome');
+const answers = [
+  { id: 501, answer: 'Бежать', options: ['Море','Бежать'], answer_indexes: [1] },
+  { id: 502, answer: 'Река → Предмет; Бежать → Действие; Море → Предмет', options: [], answer_indexes: [] }
+];
+let step = 0, saved = 0, drags = 0, scrolled = false, pointer = false;
+const fallback = chrome.runtime.sendMessage;
+chrome.runtime.sendMessage = (msg, callback) => {
+  if (msg.type === 'STORAGE_LOAD_TEST') return callback({ ok:true, entry:{ items:[] }, allTestsSummary:[] });
+  if (msg.type === 'STORAGE_GET_UI_PREFS') return callback({ ok:true, prefs:{collapsed:false,panelRect:{left:innerWidth-385,top:15,width:370,height:640}} });
+  if (msg.type === 'AI_GET_CONFIG') return callback({ ok:true, config:{ hasKey:true, mode:'byok', maxTasks:5, verifyBeforeFill:true, autoSubmit:false } });
+  if (['API_SOLVE', 'API_RETRY'].includes(msg.type)) return setTimeout(() => callback({ok:true, data:{answer:{
+    ...answers[step], local:true, question:main.querySelector('h1').innerText, confidence:.95, explanation:'Пример для проверки интерфейса.'
+  }}}), 200);
+  return fallback(msg, callback);
+};
+function show() {
+  result.textContent = 'Сохранено ' + saved + '/2 · линий ' + drags + '/3 · прокрутка ' + (scrolled ? '✓' : '–') + ' · указатель ' + (pointer ? '✓' : '–');
+}
+main.onchange = event => {
+  if (event.target.id !== 'b') return;
+  scrolled = scrollY > 50;
+  pointer = !document.querySelector('#cdz-helper-root').shadowRoot.querySelector('#auto-pointer').hidden;
+  show();
+  setTimeout(() => main.querySelector('button').disabled = false, 350);
+};
+main.onclick = e => {
+  if (e.target.innerText === 'Сдать работу') { result.textContent = 'Ошибка финальной сдачи'; return; }
+  if (e.target.innerText !== 'Ответить') return;
+  e.target.disabled = true;
+  saved++;
+  show();
+};
+document.querySelector('nav').onclick = e => {
+  if (step || saved !== 1 || e.target.innerText !== '2') return;
+  step = 1;
+  document.querySelector('nav button').setAttribute('aria-selected', 'false');
+  e.target.setAttribute('aria-selected','true');
+  main.replaceChildren(document.getElementById('second').content.cloneNode(true));
+  const dots = [...main.querySelectorAll('.dot')];
+  let start;
+  main.onpointerdown = e => { start = e.target; };
+  main.onpointerup = e => {
+    if (!start || !dots.includes(e.target)) return;
+    if (dots.indexOf(e.target) !== [0,1,0][dots.indexOf(start)-2]) return;
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    const svg = main.querySelector('svg');
+    const origin = svg.getBoundingClientRect();
+    [start, e.target].forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      line.setAttribute('x'+(i+1), r.left+r.width/2-origin.left);
+      line.setAttribute('y'+(i+1), r.top+r.height/2-origin.top);
+    });
+    line.setAttribute('stroke','#D65330'); line.setAttribute('stroke-width',3);
+    svg.append(line);
+    drags++;
+    if (drags === 3) main.querySelector('button').disabled = false;
+    show();
+  };
+};
+</script>
+<script src="/autopilot.js?v=1.4.3"></script>
+<script src="/matching.js?v=1.4.3"></script>
+<script src="/content.js?v=1.4.3"></script>
+</body></html>

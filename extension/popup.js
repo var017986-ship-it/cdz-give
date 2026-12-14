@@ -20,7 +20,7 @@ if (autoToggle) {
 
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab?.id && tab.url && !tab.url.startsWith('chrome://') && !tab.url.startsWith('edge://') && !tab.url.startsWith('browser://')) {
-        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['autopilot.js', 'content.js'] }).catch(() => {});
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['autopilot.js', 'matching.js', 'content.js'] }).catch(() => {});
         await chrome.tabs.sendMessage(tab.id, { type: 'SET_AUTO_HELPER_MODE', enabled }).catch(() => {});
       }
     } catch (err) {
@@ -39,7 +39,7 @@ async function trigger(type) {
     }
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      files: ['autopilot.js', 'content.js'],
+      files: ['autopilot.js', 'matching.js', 'content.js'],
     });
     await chrome.tabs.sendMessage(tab.id, { type });
     window.close();

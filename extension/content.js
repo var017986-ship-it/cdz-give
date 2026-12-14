@@ -24,7 +24,7 @@
   const QUESTION_NEEDS_IMAGE_RE =
     /(рисун|схем|график|диаграмм|карт[аеуы]|таблиц|фото|изображен|обозначен|цифр|букв|стрелк|координат|чертеж|чертёж)/i;
   const MATCHING_QUESTION_RE =
-    /(установите соответствие|распределите по группам|распределите по столбцам|соотнесите|сопоставьте|соедините)/i;
+    /(установите соответствие|распределите.{0,90}?(?:по|на) (?:группы|группам|столбцы|столбцам)|соотнесите|сопоставьте|соедините)/i;
   const ORDERING_QUESTION_RE =
     /(последовательность|в порядке возрастания|в порядке убывания|хронологическом порядке|расставьте по порядку|расположите в правильном порядке)/i;
 
@@ -1395,7 +1395,7 @@
       if (el.closest('#cdz-helper-root')) continue;
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
       if (el.closest('select, [role="listbox"], [role="menu"], [role="radiogroup"], [role="dialog"]')) continue;
-      if (el.matches('input, label')) continue;
+      if (el.matches('input, label, [role="radio"], [role="checkbox"]') || el.closest('label, [role="radio"], [role="checkbox"]')) continue;
       if (el.querySelector('input[type="radio"], input[type="checkbox"]')) continue;
 
       const r = el.getBoundingClientRect();
@@ -1757,6 +1757,8 @@
       const preOptionNodes = snapshotVisibleOptionNodes(triggerEl);
       const prePopupMap = snapshotVisiblePopupMap(triggerEl);
 
+      if (autopilot.running) await pointAt(triggerEl, 'Читаю список ' + idx);
+      if (state.stopFlag || !triggerEl.isConnected) break;
       triggerEl.click();
 
       let popup = null;
@@ -1780,6 +1782,7 @@
       const opts = popup || hasFreshOpenOption(triggerEl, preOptionNodes)
         ? readPopupOptions(popup, triggerEl, preOptionNodes)
         : [];
+      if (autopilot.running) pointer.hidden = true;
       await closePopupSafely(triggerEl, popup, preOptionNodes);
       await sleep(45);
 
@@ -1799,53 +1802,43 @@
   // --- Извлечение задания, карточек и миниатюр из DOM ---------------------
 
   function collectChoiceElements(taskRoot, dropdownMap) {
-    const controls = Array.from(
-      taskRoot.querySelectorAll('input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"]'),
-    ).filter((ctrl) => {
-      if (ctrl.closest('#cdz-helper-root')) return false;
-      for (const ddEl of dropdownMap.keys()) {
-        if (ddEl.contains(ctrl)) return false;
-      }
-      if (isVisible(ctrl)) return true;
-      const lbl = ctrl.closest('label');
-      return Boolean(lbl && isVisible(lbl));
-    });
-
-    if (controls.length < 2) return [];
-
+    const selector = 'input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"]';
     const out = [];
     const used = new Set();
-
-    for (const ctrl of controls) {
-      let box = ctrl.closest('label') || null;
-      if (!box && ctrl.id) {
-        try {
-          box = taskRoot.querySelector(`label[for="${CSS.escape(ctrl.id)}"]`);
-        } catch {
-          box = null;
-        }
-      }
+    for (const ctrl of taskRoot.querySelectorAll(selector)) {
+      if (ctrl.closest('#cdz-helper-root, [role="listbox"], [role="menu"]')) continue;
+      if ([...dropdownMap.keys()].some(el => el.contains(ctrl))) continue;
+      if (ctrl.matches('input') && ctrl.parentElement.closest('[role="radio"],[role="checkbox"]')) continue;
+      // The visible label and its native control may live in different branches.
+      const labels = [...(ctrl.labels || [])].filter(el => taskRoot.contains(el) && isVisible(el));
+      const label = labels.find(el => normSpace(el.innerText)) || labels[0];
+      const ariaText = (ctrl.getAttribute('aria-labelledby') || '').split(/\s+/)
+        .map(id => id && document.getElementById(id)).filter(el => el && taskRoot.contains(el))
+        .map(el => el.innerText).join(' ');
+      let box = label && normSpace(label.innerText) ? label : null;
+      if (!box && ctrl.matches('[role="radio"],[role="checkbox"]') && normSpace(ctrl.innerText)) box = ctrl;
       if (!box) {
         let cur = ctrl.parentElement;
         for (let step = 0; step < 5 && cur && cur !== taskRoot; step++) {
-          const innerCount = cur.querySelectorAll(
-            'input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"]',
-          ).length;
-          if (innerCount > 1) break;
-          if (normSpace(cur.innerText || '').length > 0 || cur.querySelector('img')) {
+          if (cur.querySelectorAll(selector).length > 1) break;
+          if (isVisible(cur) && (normSpace(cur.innerText) || cur.querySelector('img'))) {
             box = cur;
+            break;
           }
           cur = cur.parentElement;
         }
       }
-      if (!box) box = ctrl.parentElement || ctrl;
+      if (!box && label) box = label;
+      if (!box && !isVisible(ctrl)) continue;
+      if (!box) box = ctrl;
       if (used.has(box)) continue;
       used.add(box);
       const img = box.querySelector('img');
       const imgSrc = img ? img.currentSrc || img.src || '' : '';
-      out.push({ el: box, text: normSpace(box.innerText || ''), imgSrc });
+      const text = normSpace(box.innerText) || normSpace(ariaText) || normSpace(ctrl.getAttribute('aria-label'));
+      out.push({ el: box, control: ctrl, label, text, imgSrc });
     }
-    return out;
+    return out.length >= 2 ? out : [];
   }
 
   function collectInteractiveCards(taskRoot, ignoreRoot, tabElsSet, choiceEls) {
@@ -2185,6 +2178,11 @@
     }
 
     let text = rawLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    const board = taskKind === 'matching' && globalThis.CdzMatching.scan(taskRoot, isVisible);
+    if (board) {
+      const captions = column => column.map(item => item.text).join('\n');
+      text += '\n\nСлева:\n' + captions(board.left) + '\nСправа:\n' + captions(board.right);
+    }
     text = text.replace(/^(?:задание\s*№?\s*\d+\s*)?\b\d{4,7}\s+DIF:\s*\d+\s+GRP:\s*\d+\s*/i, '');
 
     if (dropdownList.length > 0) {
@@ -2476,13 +2474,14 @@
     const taskRoot = findTaskContainer(tabsInfo);
     const scroller = findScrollTarget(taskRoot);
     const tabElsSet = new Set(tabsInfo.tabs.map((t) => t.el));
-    const choiceEls = collectChoiceElements(taskRoot, new Map());
-    const cardEls = collectInteractiveCards(taskRoot, tabsInfo.stripRoot, tabElsSet, choiceEls);
     const dropdownEls = listDropdownTriggersLight(taskRoot);
     const ddMap = new Map(dropdownEls.map((d) => [d.el, d]));
+    const choiceEls = collectChoiceElements(taskRoot, ddMap);
+    const cardEls = collectInteractiveCards(taskRoot, tabsInfo.stripRoot, tabElsSet, choiceEls);
     const inputEls = collectInputFields(taskRoot, ddMap).inputList;
     return {
       taskRoot,
+      board: MATCHING_QUESTION_RE.test(normSpace(taskRoot.innerText).slice(0, 700)) && globalThis.CdzMatching.scan(taskRoot, isVisible),
       scroller,
       choiceEls,
       cardEls,
@@ -2564,6 +2563,49 @@
       }
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
+
+      #auto-pointer {
+        position: fixed;
+        z-index: 2147483646;
+        left: 0;
+        top: 0;
+        pointer-events: none;
+        color: #193D35;
+        filter: drop-shadow(0 2px 3px #102e2450);
+        transition: transform 230ms cubic-bezier(.25,.7,.25,1);
+      }
+      #auto-pointer svg { position: absolute; left: -3px; top: -3px; }
+      #auto-pointer span {
+        position: absolute;
+        top: 21px;
+        left: 19px;
+        background: #193D35;
+        border: 1.5px solid white;
+        border-radius: 4px 12px 12px 12px;
+        padding: 3px 9px;
+        color: white;
+        white-space: nowrap;
+        font: 600 12px/1.4 "CDZ Golos", system-ui, sans-serif;
+      }
+      #auto-pointer.flip-x span { left: auto; right: 8px; }
+      #auto-pointer.flip-y span { top: auto; bottom: 8px; }
+      #auto-pointer.pressing::before {
+        content: "";
+        position: absolute;
+        inset: -12px;
+        border: 3px solid #D65330;
+        border-radius: 50%;
+        background: #D6533022;
+        animation: tap 450ms ease-out both;
+      }
+      @keyframes tap { to { transform: scale(2); opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) {
+        #auto-pointer { transition: none; }
+        #auto-pointer.pressing::before { animation: none; }
+      }
+      #status-box.idle .spinner { display: none; }
+      #status-box, #err-box { flex-shrink: 0; margin: 0 12px 6px; overflow-wrap: anywhere; }
+      #err-box { max-height: 28%; overflow-y: auto; }
 
       .page-hints {
         position: fixed;
@@ -3534,6 +3576,12 @@
 
     <div class="root" id="root">
       <div class="page-hints" id="page-hints"></div>
+      <div id="auto-pointer" aria-hidden="true" hidden>
+        <svg width="26" height="31" viewBox="0 0 26 31">
+          <path d="M3 3L23 16L14 17L10 28Z" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" fill="currentColor"/>
+        </svg>
+        <span></span>
+      </div>
 
       <button class="fab" id="fab" type="button" title="Открыть РешуЦДЗ (Alt+S)">
         <img src="${chrome.runtime.getURL('assets/mark.svg')}" alt="" />
@@ -3562,6 +3610,12 @@
           </div>
         </div>
 
+        <div class="status" id="status-box" hidden>
+          <span class="spinner"></span>
+          <span id="status-text" role="status" style="flex:1 1 auto;min-width:0">Решаю…</span>
+          <button class="btn btn-danger status-stop" id="btn-stop-now" type="button">Стоп</button>
+        </div>
+        <div class="err" role="alert" id="err-box" hidden></div>
         <div class="body" id="panel-body">
           <div class="main-view" id="main-view">
             <div class="panel-intro"><p>Помощник в браузере</p><h2>Что разберём?</h2></div>
@@ -3576,7 +3630,7 @@
                 <span class="btn-sub" id="btn-scroll-sub">Собрать ответы в список</span>
               </button>
 
-              <button class="btn btn-left" id="btn-autopilot" type="button"><span class="btn-title">Пройти тест</span><span class="btn-sub">Автозаполнение · Esc — стоп</span></button>
+              <button class="btn btn-left" id="btn-autopilot" type="button"><span class="btn-title">Заполнить и пройти тест</span><span class="btn-sub">Автозаполнение · Esc — стоп</span></button>
               <div class="controls-row">
                 <button class="btn" id="btn-area" type="button">
                   <span class="btn-title">Обвести мышью</span>
@@ -3612,14 +3666,6 @@
             </div>
 
             <div class="task-bar" id="task-bar" hidden></div>
-
-            <div class="status" id="status-box" hidden>
-              <span class="spinner"></span>
-              <span id="status-text" style="flex:1 1 auto;min-width:0">Решаю…</span>
-              <button class="btn btn-danger status-stop" id="btn-stop-now" type="button">⏹ Стоп</button>
-            </div>
-
-            <div class="err" id="err-box" hidden></div>
 
             <div class="perfect-banner" id="perfect-banner" hidden></div>
 
@@ -4141,11 +4187,13 @@
 
   function setLoading(loading, label = 'Решаю…') {
     state.busy = loading;
+    statusBox.classList.remove('idle');
+    stopNowBtn.hidden = false;
     statusText.textContent = label;
     statusBox.hidden = !loading;
     ['#btn-screen', '#btn-area', '#btn-text'].forEach((s) => {
       const btn = $(s);
-      if (btn) btn.disabled = loading;
+      if (btn) btn.disabled = loading || autopilot.running;
     });
     if (!state.scrollRunning) {
       scrollBtn.disabled = loading;
@@ -5619,7 +5667,7 @@
     return m ? m[1] : '';
   }
 
-  async function switchToTabAndWait(tabNum, fallbackEl = null) {
+  async function switchToTabAndWait(tabNum, fallbackEl = null, autoClick = null) {
     const beforeUrl = location.href;
     const beforeTabs = findTaskTabs();
     const beforeRoot = findTaskContainer(beforeTabs);
@@ -5637,8 +5685,12 @@
     const target = freshEl?.closest?.('button, a, [role="button"], [role="tab"]') || freshEl;
     if (!target) return { changed: false };
 
-    target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-    target.click();
+    if (autoClick) {
+      await autoClick(target, 'Открываю задание ' + tabNum);
+    } else {
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      target.click();
+    }
 
     let dispatchedMouse = false;
     let changedSeenAt = 0;
@@ -5658,6 +5710,7 @@
 
       const contentChanged =
         (curHeading && curHeading !== beforeHeading) ||
+        (curActive !== tabNum && detectActiveTaskNumber(curRoot, nowTabs) === tabNum && curFp.length >= 20 && curFp !== beforeFp) ||
         (curFp.length >= 20 && textSimilarity(curFp, beforeFp) < 0.72) ||
         (location.href !== beforeUrl && curFp.length >= 20 && curFp !== beforeFp);
 
@@ -5676,7 +5729,7 @@
         continue;
       }
 
-      if (!dispatchedMouse && elapsed >= 500) {
+      if (!autoClick && !dispatchedMouse && elapsed >= 500) {
         dispatchedMouse = true;
         const retryEl = nowTabs.tabs.find((t) => t.num === tabNum)?.el || target;
         retryEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
@@ -6508,22 +6561,110 @@
     URL.revokeObjectURL(url);
   });
 
+  const pointer = $('#auto-pointer');
+  const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  function movePointer(x, y, label) {
+    pointer.hidden = false;
+    pointer.querySelector('span').textContent = label;
+    pointer.classList.toggle('flip-x', x + pointer.querySelector('span').offsetWidth + 30 > innerWidth);
+    pointer.classList.toggle('flip-y', y + 60 > innerHeight);
+    pointer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  }
+  async function pointAt(el, label) {
+    const r = el.getBoundingClientRect();
+    const outside = r.top < 78 || r.bottom > innerHeight - 108 || r.left < 0 || r.right > innerWidth;
+    el.scrollIntoView({ block: outside ? 'center' : 'nearest', inline: 'nearest', behavior: 'instant' });
+    pointer.classList.remove('pressing');
+    if (pointer.hidden) movePointer(innerWidth * .5, innerHeight * .5, label);
+    await sleep(50);
+    if (state.stopFlag) return;
+    const rect = el.getBoundingClientRect();
+    const x = rect.left + Math.min(rect.width / 2, el.matches('label') ? 24 : 180);
+    const y = rect.top + rect.height / 2;
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) throw new Error('Не удалось прокрутить страницу до элемента.');
+    movePointer(x, y, label);
+    await sleep(reduceMotion() ? 100 : 265);
+    if (!state.stopFlag) pointer.classList.add('pressing');
+  }
+
+  async function dragConnection(start, end, label, check) {
+    function center(el) {
+      const rect = el.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }
+    function send(el, phase, { x, y }) {
+      const opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window,
+        button: 0, buttons: ['up', 'cancel'].includes(phase) ? 0 : 1, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+      el.dispatchEvent(new PointerEvent('pointer' + phase, opts));
+      if (phase !== 'cancel') el.dispatchEvent(new MouseEvent('mouse' + phase, opts));
+    }
+    const origin = center(start);
+    let dest = center(end);
+    pointer.style.transition = 'none';
+    try {
+      send(start, 'down', origin);
+      if (dest.y < 76 || dest.y > innerHeight - 108) {
+        end.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        await sleep(60);
+        dest = center(end);
+      }
+      if (dest.y < 0 || dest.y >= innerHeight || dest.x < 0 || dest.x >= innerWidth) throw new Error('Вторая точка за пределами экрана.');
+      for (let step = 1; step <= 10; step++) {
+        check();
+        const x = origin.x + (dest.x - origin.x) * step / 10;
+        const y = origin.y + (dest.y - origin.y) * step / 10;
+        if (!reduceMotion() || step === 10) movePointer(x, y, label);
+        send(step === 10 ? end : start, 'move', { x, y });
+        await sleep(24);
+      }
+      check();
+      if (!end.isConnected || !start.isConnected) throw new Error('Карточки изменились во время соединения.');
+      send(end, 'up', dest);
+      await sleep(160);
+    } catch (error) {
+      send(start, 'cancel', origin);
+      throw error;
+    } finally { pointer.style.transition = ''; }
+  }
+
   const autopilot = globalThis.CdzAutopilot.create({
     visible: isVisible, scan: scanCurrentDomLight, parseBlanks: parseBlankPairs,
+    point: pointAt, drag: dragConnection, parseMatching: parseMatchingAnswer,
     pageText: collectExternalPageText,
     busy: () => state.busy || state.scrollRunning,
     stopped: () => state.stopFlag || isAgentPaused(),
-    stop: () => { state.stopFlag = true; state.solveGen++; },
+    stop: () => { state.stopFlag = true; state.solveGen++; pointer.hidden = true; },
     config: async () => (await bgCall({ type: 'AI_GET_CONFIG' })).config,
     running: (running) => {
       state.scrollRunning = running;
-      if (running) { resumeAgent(); state.stopFlag = false; state.autoProof.clear(); state.processedOutcomes.clear(); openPanel(); showError(''); }
-      if (!running) { state.busy = false; refreshWalkButton(); schedulePostSubmitCheck(); }
+      if (running) {
+        resumeAgent();
+        state.autoProof.clear();
+        state.processedOutcomes.clear();
+        setView('main');
+        openPanel();
+        showError('');
+      } else {
+        pointer.hidden = true;
+        state.busy = false;
+        scrollBtn.disabled = false;
+        refreshWalkButton();
+        schedulePostSubmitCheck();
+      }
+      statusBox.classList.toggle('idle', !running);
+      scrollBtn.hidden = running;
+      stopNowBtn.hidden = !running;
+      for (const id of ['#btn-screen', '#btn-area', '#btn-text']) $(id).disabled = running;
       $('#btn-autopilot').querySelector('.btn-title').textContent = running ? 'Остановить автопрохождение' : 'Заполнить и пройти тест';
     },
     status: (text) => { statusBox.hidden = false; statusText.textContent = text; },
-    error: showError,
-    solve: () => solveFullTask(),
+    error: (text) => { statusBox.hidden = true; showError(text); },
+    solve: async () => {
+      pointer.hidden = true;
+      const result = await solveFullTask();
+      if (!result && !state.stopFlag && errBox.textContent) throw new Error(errBox.textContent);
+      return result;
+    },
     verify: async (id) => (await bgCall({ type: 'API_RETRY', id, action_token: state.currentAnswer?.action_token || '' })).data,
     navigate: switchToTabAndWait,
     accept: (result) => { const meta = rememberSession(result, state.currentMeta || {}); renderResult(result, meta); },

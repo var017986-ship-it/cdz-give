@@ -14,7 +14,7 @@ async function ensureContentScript(tabId) {
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
-      files: ['autopilot.js', 'content.js'],
+      files: ['autopilot.js', 'matching.js', 'content.js'],
     });
   } catch (err) {
     console.warn('[cdz-ext] cannot inject into tab:', err?.message || err);
@@ -84,27 +84,35 @@ async function apiJson(path, method = 'GET', body = null, extraHeaders = {}) {
 let captureQueue = Promise.resolve();
 let lastCaptureAt = 0;
 
-function captureTabThrottled(windowId) {
+function captureTabThrottled(windowId, tabId) {
   const job = captureQueue.then(async () => {
+    const ensureActive = async () => {
+      const [active] = await chrome.tabs.query({ windowId, active: true });
+      if (tabId == null || active?.id !== tabId) throw new Error('Вкладка с заданием больше не активна. Снимок отменён.');
+    };
     const elapsed = Date.now() - lastCaptureAt;
     if (elapsed < 560) {
       await new Promise((r) => setTimeout(r, 560 - elapsed));
     }
     try {
+      await ensureActive();
       const dataUrl = await chrome.tabs.captureVisibleTab(windowId, {
         format: 'jpeg',
         quality: 86,
       });
+      await ensureActive();
       lastCaptureAt = Date.now();
       return dataUrl;
     } catch (err) {
       const msg = err?.message || '';
       if (msg.includes('MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND')) {
         await new Promise((r) => setTimeout(r, 650));
+        await ensureActive();
         const dataUrl = await chrome.tabs.captureVisibleTab(windowId, {
           format: 'jpeg',
           quality: 86,
         });
+        await ensureActive();
         lastCaptureAt = Date.now();
         return dataUrl;
       }
@@ -398,13 +406,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'CAPTURE_TAB': {
         const windowId = sender?.tab?.windowId ?? chrome.windows.WINDOW_ID_CURRENT;
         try {
-          const dataUrl = await captureTabThrottled(windowId);
+          const dataUrl = await captureTabThrottled(windowId, sender?.tab?.id);
           return { ok: true, dataUrl };
         } catch (err) {
           const msg = err?.message || '';
           if (/all_urls|activeTab|permission/i.test(msg)) {
             throw new Error(
-              'Нет разрешения на снимок экрана. Откройте chrome://extensions и нажмите ↻ у «РешуЦДЗ» (версия 1.4.2), затем F5 на странице.',
+              'Нет разрешения на снимок экрана. Откройте chrome://extensions и нажмите ↻ у «РешуЦДЗ» (версия 1.4.3), затем F5 на странице.',
             );
           }
           throw err;

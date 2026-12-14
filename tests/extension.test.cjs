@@ -142,3 +142,75 @@ test('explicit result attributes are read without guessing classes or conflictin
   assert.equal(result.has(3), false); assert.equal(result.get(4), null);
   p.dom.window.close();
 });
+
+test('resume starts at the active question and does not resubmit a previous saved answer', async t => {
+  const p = pilot('<h1>Второй вопрос</h1><label><input type="radio" />3</label><label><input type="radio" />4</label><button>Сдать</button>');
+  t.after(() => p.win.close());
+  const scan = p.bridge.scan;
+  const tabs = [1,2].map(num => ({ num, el:p.win.document.createElement('button') }));
+  p.bridge.scan = () => ({ ...scan(), tabsInfo:{tabs,activeIndex:1} });
+  p.bridge.pageText = () => '1 / 2 отвечено';
+  const visited = [];
+  p.bridge.navigate = async num => { visited.push(num); return {changed:true}; };
+  p.bridge.config = async () => ({ autoSubmit:true, maxTasks:10 });
+  let submissions = 0;
+  p.root.querySelector('button').onclick = () => submissions++;
+  await p.instance.run();
+  assert.deepEqual(visited,[2]);
+  assert.equal(submissions,0);
+  assert.equal(p.root.querySelectorAll(':checked').length,1);
+});
+
+test('stop while the pointer is moving cancels the pending click', async t => {
+  const p = pilot('<label><input type="radio" />3</label><label><input type="radio" />4</label>');
+  t.after(() => p.win.close());
+  p.bridge.point = async () => p.instance.stop();
+  await p.instance.run();
+  assert.equal(p.root.querySelectorAll(':checked').length,0);
+  assert.ok(p.events.some(([type,message]) => type === 'error' && /остановлено/.test(message)));
+});
+
+test('conflicting answer index and text never change a radio', async t => {
+  const p = pilot('<label><input type="radio" />3</label><label><input type="radio" />4</label>');
+  t.after(() => p.win.close());
+  await assert.rejects(p.instance.apply({...sample, answer:'3'}), /расходятся/);
+  assert.equal(p.root.querySelectorAll(':checked').length,0);
+});
+
+test('navigation while filling prevents a save on the new question', async t => {
+  const p = pilot('<h1>Задание 1</h1><label><input type="radio" />3</label><label><input type="radio" />4</label><button>Ответить</button>');
+  t.after(() => p.win.close());
+  let saves = 0;
+  p.root.querySelector('button').onclick = () => saves++;
+  p.root.onchange = () => { p.root.querySelector('h1').textContent = 'Задание 2'; };
+  await p.instance.run();
+  assert.equal(saves,0);
+  assert.ok(p.events.some(([type,message]) => type === 'error' && /другой вопрос/.test(message)));
+});
+
+test('capture skips inactive tabs and discards a snapshot if the tab switches during capture', async () => {
+  let handler, captures = 0, active = 2, switchDuring = false;
+  const ignore = { addListener() {} };
+  const context = {
+    importScripts() {}, setTimeout, clearTimeout,
+    chrome: {
+      storage: { local: { setAccessLevel: async () => {}, get: (keys, cb) => cb({}) } },
+      contextMenus: { onClicked: ignore }, commands: { onCommand: ignore },
+      runtime: { onStartup: ignore, onInstalled: ignore, onMessage: { addListener(fn) { handler = fn; } } },
+      tabs: {
+        query: async () => [{ id:active }],
+        async captureVisibleTab() { captures++; if (switchDuring) active = 2; return 'mock'; },
+      },
+    },
+  };
+  vm.runInNewContext(fs.readFileSync('extension/background.js', 'utf8'), context);
+  const capture = () => new Promise(resolve => handler({type:'CAPTURE_TAB'}, {tab:{id:1, windowId:3}}, resolve));
+  assert.equal((await capture()).ok, false);
+  assert.equal(captures,0);
+  active = 1; switchDuring = true;
+  const interrupted = await capture();
+  assert.equal(interrupted.ok, false);
+  assert.equal(interrupted.dataUrl, undefined);
+  active = 1; switchDuring = false;
+  assert.equal((await capture()).dataUrl,'mock');
+});

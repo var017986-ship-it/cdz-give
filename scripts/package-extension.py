@@ -7,7 +7,7 @@ import zipfile
 root = Path(__file__).resolve().parents[1]
 source = root / "extension"
 files = [
-    "manifest.json", "background.js", "ai-client.js", "autopilot.js",
+    "manifest.json", "background.js", "ai-client.js", "autopilot.js", "matching.js",
     "content.js", "popup.html", "popup.js", "options.html", "options.css",
     "options.js", "icons/icon48.png", "icons/icon128.png", "theme.css", "popup.css",
     "assets/mark.svg", "assets/golos-text-cyrillic.woff2", "assets/golos-text-latin.woff2",
